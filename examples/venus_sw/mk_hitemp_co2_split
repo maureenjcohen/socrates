@@ -1,0 +1,27 @@
+#!/bin/bash
+# Splits the HITEMP 2024 CO2 archive into the per-band line files of the LW
+# file with split_hitemp_co2: bands 1-86 with the 250 cm-1 cut-off of the
+# Bezard chi, the bands of 87-314 in CO2_HITEMP_BANDS with the 100 cm-1
+# cut-off of the Perrin & Hartmann chi. Bands 1-115 have the edges of SW
+# bands 136-250, so these files serve the SW file too.
+# Runs on the host, outside the container: it needs only python3, and the
+# archive and the line files stay where they are kept.
+# Needs the LW skeleton, which every LW line-by-line script makes.
+# Usage: ./mk_hitemp_co2_split
+set -e
+. ./env_lw_314_venus
+if [ ! -s "$SKELFILE_LW" ] ; then
+  echo "No skeleton at $SKELFILE_LW;"
+  echo "make it with ./podman_socrates ./mk_sp_lw_314_venus_skel $SKELFILE_LW"
+  exit 1
+fi
+if [ ! -s "$HITEMP_CO2_ARCHIVE" ] ; then
+  echo "$HITEMP_CO2_ARCHIVE not found or empty"
+  exit 1
+fi
+groups=("1-86:250")
+for range in $CO2_HITEMP_BANDS ; do
+  groups+=("${range}:100")
+done
+python3 -I ./split_hitemp_co2 "$HITEMP_CO2_ARCHIVE" ../../data/gases/parsum.dat \
+  "$SKELFILE_LW" "$HITEMP_CO2_DIR" "${groups[@]}"

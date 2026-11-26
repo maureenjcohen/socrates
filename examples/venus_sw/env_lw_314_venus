@@ -13,12 +13,16 @@ GAS_DATA_DIR="${RAD_DATA}/gases"
 PT_FILE="ptVenus"
 
 HITRAN_CO2="$LINE_DATA_DIR/HITRAN2020_CO2.bpar"
-# Filtered HITEMP 2024 CO2 (S >= 1e-30 cm molecule-1 at 296 or 750 K,
-# isotopologues A and B dropped), one 160-character .par file per LW band:
-# co2_lw<band>.par holds every line within the cut-off (100 cm-1) of the band,
+# HITEMP 2024 CO2 archive, and the per-band files mk_hitemp_co2_split makes
+# from it beside the archive: filtered lines (S >= 1e-30 cm molecule-1 at 296
+# or 750 K, isotopologues A and B dropped), one 160-character .par file per
+# LW band, co2_lw<band>.par, holding every line Ccorr_k reads for the band
+# with the band's cut-off (250 cm-1 for bands 1-86, 100 cm-1 otherwise),
 # sorted by increasing wavenumber: Ccorr_k stops reading at the first line
-# beyond the band's upper cut-off.
-HITEMP_CO2_DIR="${VENUS_SW_WORK}/hitemp_co2_lw"
+# beyond the band's upper cut-off. podman_socrates mounts HITEMP_CO2_DIR
+# read-only.
+HITEMP_CO2_ARCHIVE="${HITEMP_CO2_ARCHIVE:-/exomars/data/external/hitemp/co2_2024/02_HITEMP2024.par.bz2}"
+HITEMP_CO2_DIR="${HITEMP_CO2_DIR:-/exomars/data/external/hitemp/co2_2024/split_lw314}"
 
 # LW bands (87-314) whose CO2 lines come from HITEMP: every band overlapping
 # a 100 cm-1 interval where HITEMP's summed line strength at 735 K is at least

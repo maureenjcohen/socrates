@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Splits the HITEMP 2024 CO2 line list into one .par file per band of a
+spectral-file skeleton, holding the lines Ccorr_k reads for that band less
+the lines too weak to matter on Venus.
+
+A line is kept if its isotopologue code is one Ccorr_k reads (1-9 and 0; the
+codes A and B stop read_hitran, so those lines are dropped) and its intensity
+is at least 1e-30 cm molecule-1 at 296 K or at 750 K. S(750 K) uses each
+isotopologue's own partition function from parsum.dat and the lower-state
+energy. Each band's file holds the kept lines inside the window read_hitran
+reads for that band: the band widened by the line cut-off on each side, then
+by a tenth of that width on each side, plus 1 cm-1. Records are copied
+unchanged and stay in wavenumber order, which read_hitran relies on.
+
+Usage:
+  split_hitemp_co2 <archive .par.bz2, or - for an uncompressed stream on
+                   stdin> <parsum.dat> <skeleton> <output dir>
+                   <first>-<last>:<cut-off, cm-1> [...]
+Writes <output dir>/co2_lw<band>.par for each band, and split_summary.txt
+with each band's window and its line counts before and after the filter.
+The files are moved into the output directory only once the pass is
+complete, so an interrupted run leaves no partial line file behind.
+"""
+import bz2
+import math
+import os
+import shutil
+import sys
+import time
+
+C2 = 1.4387769            # second radiation constant, cm K
+S_MIN = 1.0e-30           # intensity floor, cm molecule-1
+T_REF, T_HOT = 296.0, 750.0
+RECORD_LENGTH = 161       # 160-character record and newline
+# Isotopologue codes Ccorr_k reads, and the parsum.dat columns of each.
+ISO_CODES = b"1234567890"
+PARSUM_COLS = ["CO2_7", "CO2_8", "CO2_9", "CO2_10", "CO2_11", "CO2_12",
+               "CO2_13", "CO2_14", "CO2_121", "CO2_15"]
+
+
+def read_q_ratios(parsum):
+    """Q(296 K)/Q(750 K) for each readable isotopologue, keyed by the
+    integer value of its code byte."""
+    q = {}
+    with open(parsum) as f:
+        cols = f.readline().split()
+        idx = [cols.index(c) for c in PARSUM_COLS]
+        for row in f:
+            x = row.split()
+            t = float(x[0])
+            if t in (T_REF, T_HOT):
+                q[t] = [float(x[i]) for i in idx]
+    if set(q) != {T_REF, T_HOT}:
+        sys.exit(f"{parsum} has no rows at {T_REF} K and {T_HOT} K")
+    return {code: q[T_REF][k] / q[T_HOT][k] for k, code in enumerate(ISO_CODES)}
+
+
+def read_bands(skeleton):
+    """Band limits in cm-1, {band: (low, high)}, from block 1 of a spectral file."""
+    bands = {}
+    in_block = False
+    with open(skeleton) as f:
+        for row in f:
+            if row.startswith("*BLOCK"):
+                in_block = row.split(":")[1].split("=")[1].strip() == "1"
+            elif in_block and row.startswith("*END"):
+                break
+            elif in_block:
+                x = row.split()
+                if len(x) == 3 and x[0].isdigit():
+                    wl_short, wl_long = float(x[1]), float(x[2])
+                    bands[int(x[0])] = (0.01 / wl_long, 0.01 / wl_short)
+    if not bands:
+        sys.exit(f"No band limits found in {skeleton}")
+    return bands
+
+
+class Window:
+    def __init__(self, band, nu_low, nu_high, cutoff, tmpdir):
+        self.band = band
+        self.nu_low, self.nu_high, self.cutoff = nu_low, nu_high, cutoff
+        low, high = nu_low - cutoff, nu_high + cutoff
+        margin = (high - low) / 10.0 + 1.0
+        self.low, self.high = low - margin, high + margin
+        self.name = f"co2_lw{band}.par"
+        self.out = open(os.path.join(tmpdir, self.name), "wb")
+        self.start = self.ab_start = None
+        self.n_lines = self.n_ab = self.n_kept = 0
+
+    def open_count(self, n_read, n_ab):
+        self.start, self.ab_start = n_read, n_ab
+
+    def close_count(self, n_read, n_ab):
+        self.n_lines = n_read - self.start
+        self.n_ab = n_ab - self.ab_start
+
+
+def parse_groups(args, bands):
+    groups = []
+    seen = set()
+    for arg in args:
+        span, cutoff = arg.split(":")
+        first, last = (int(b) for b in span.split("-"))
+        for band in range(first, last + 1):
+            if band not in bands:
+                sys.exit(f"Band {band} is not in the skeleton")
+            if band in seen:
+                sys.exit(f"Band {band} is given twice")
+            seen.add(band)
+            groups.append((band, float(cutoff)))
+    return groups
+
+
+def main():
+    if len(sys.argv) < 6:
+        sys.exit(__doc__)
+    archive, parsum, skeleton, outdir = sys.argv[1:5]
+    q_ratio = read_q_ratios(parsum)
+    bands = read_bands(skeleton)
+    groups = parse_groups(sys.argv[5:], bands)
+
+    os.makedirs(outdir, exist_ok=True)
+    tmpdir = os.path.join(outdir, f".split_tmp.{os.getpid()}")
+    os.makedirs(tmpdir)
+    windows = sorted((Window(b, *bands[b], cut, tmpdir) for b, cut in groups),
+                     key=lambda w: w.low)
+    nu_stop = max(w.high for w in windows)
+
+    src = sys.stdin.buffer if archive == "-" else bz2.open(archive, "rb")
+    hot = 1.0 / T_HOT - 1.0 / T_REF
+    pending, active, first_high = 0, [], math.inf
+    n_read = n_ab = 0
+    t0 = time.time()
+    next_report = 0.0
+    for line in src:
+        if len(line) != RECORD_LENGTH:
+            sys.exit(f"Record {n_read + 1} is {len(line)} bytes, not {RECORD_LENGTH}")
+        nu = float(line[3:15])
+        if nu > nu_stop:
+            break
+        n_read += 1
+        while pending < len(windows) and windows[pending].low <= nu:
+            windows[pending].open_count(n_read - 1, n_ab)
+            active.append(windows[pending])
+            first_high = min(first_high, windows[pending].high)
+            pending += 1
+        if nu > first_high:
+            for w in active:
+                if w.high < nu:
+                    w.close_count(n_read - 1, n_ab)
+            active = [w for w in active if w.high >= nu]
+            first_high = min((w.high for w in active), default=math.inf)
+        if nu >= next_report:
+            print(f"  {nu:9.2f} cm-1, {n_read} lines read, "
+                  f"{time.time() - t0:7.0f} s", flush=True)
+            next_report += 500.0
+        if not active:
+            continue
+        ratio = q_ratio.get(line[2])
+        if ratio is None:
+            n_ab += 1
+            continue
+        s = float(line[15:25])
+        if s < S_MIN:
+            e = max(float(line[45:55]), 0.0)
+            nu_pos = max(nu, 1.0e-6)
+            s_hot = (s * ratio * math.exp(-C2 * e * hot)
+                     * math.expm1(-C2 * nu_pos / T_HOT)
+                     / math.expm1(-C2 * nu_pos / T_REF))
+            if s_hot < S_MIN:
+                continue
+        for w in active:
+            w.n_kept += 1
+            w.out.write(line)
+    for w in active:
+        w.close_count(n_read, n_ab)
+    for w in windows[pending:]:
+        w.open_count(n_read, n_ab)
+        w.close_count(n_read, n_ab)
+    if src is not sys.stdin.buffer:
+        src.close()
+
+    summary = os.path.join(tmpdir, "split_summary.txt")
+    with open(summary, "w") as f:
+        f.write(f"# HITEMP CO2 split of {archive}\n"
+                f"# skeleton {skeleton}; partition functions {parsum}\n"
+                f"# kept: isotopologue codes 1-9, 0 and S >= {S_MIN:g} cm molecule-1"
+                f" at {T_REF:g} or {T_HOT:g} K\n"
+                f"# {n_read} lines read up to {nu_stop:.2f} cm-1\n"
+                "# band   band_low  band_high  cutoff    win_low   win_high"
+                "      lines   AB_dropped       kept\n")
+        for w in sorted(windows, key=lambda w: w.band):
+            w.out.close()
+            f.write(f"{w.band:6d} {w.nu_low:10.3f} {w.nu_high:10.3f} {w.cutoff:7.1f}"
+                    f" {w.low:10.3f} {w.high:10.3f} {w.n_lines:10d} {w.n_ab:12d}"
+                    f" {w.n_kept:10d}\n")
+    for w in windows:
+        os.replace(os.path.join(tmpdir, w.name), os.path.join(outdir, w.name))
+    os.replace(summary, os.path.join(outdir, "split_summary.txt"))
+    shutil.rmtree(tmpdir)
+    print(f"Done: {len(windows)} band files in {outdir}, {time.time() - t0:.0f} s")
+
+
+if __name__ == "__main__":
+    main()
