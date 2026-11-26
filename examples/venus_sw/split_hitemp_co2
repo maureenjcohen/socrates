@@ -13,13 +13,17 @@ by a tenth of that width on each side, plus 1 cm-1. Records are copied
 unchanged and stay in wavenumber order, which read_hitran relies on.
 
 Usage:
-  split_hitemp_co2 <archive .par.bz2, or - for an uncompressed stream on
-                   stdin> <parsum.dat> <skeleton> <output dir>
-                   <first>-<last>:<cut-off, cm-1> [...]
-Writes <output dir>/co2_lw<band>.par for each band, and split_summary.txt
-with each band's window and its line counts before and after the filter.
-The files are moved into the output directory only once the pass is
-complete, so an interrupted run leaves no partial line file behind.
+  split_hitemp_co2 [--prefix <prefix>] <archive .par.bz2, or - for an
+                   uncompressed stream on stdin> <parsum.dat> <skeleton>
+                   <output dir> <first>-<last>:<cut-off, cm-1> [...]
+Writes <output dir>/<prefix><band>.par for each band (prefix co2_lw by
+default; a different prefix per skeleton keeps the files of different
+spectral files apart), and split_summary_<prefix>.txt with each band's
+window and its line counts before and after the filter. The files are moved
+into the output directory only once the pass is complete, and the working
+directory is removed if the pass fails, so a failed run leaves nothing
+behind. The input must be sorted by wavenumber; the pass stops with an error
+if it is not.
 """
 import bz2
 import math
@@ -76,13 +80,13 @@ def read_bands(skeleton):
 
 
 class Window:
-    def __init__(self, band, nu_low, nu_high, cutoff, tmpdir):
+    def __init__(self, band, nu_low, nu_high, cutoff, tmpdir, prefix):
         self.band = band
         self.nu_low, self.nu_high, self.cutoff = nu_low, nu_high, cutoff
         low, high = nu_low - cutoff, nu_high + cutoff
         margin = (high - low) / 10.0 + 1.0
         self.low, self.high = low - margin, high + margin
-        self.name = f"co2_lw{band}.par"
+        self.name = f"{prefix}{band}.par"
         self.out = open(os.path.join(tmpdir, self.name), "wb")
         self.start = self.ab_start = None
         self.n_lines = self.n_ab = self.n_kept = 0
@@ -101,6 +105,8 @@ def parse_groups(args, bands):
     for arg in args:
         span, cutoff = arg.split(":")
         first, last = (int(b) for b in span.split("-"))
+        if first > last:
+            sys.exit(f"Band span {span} runs backwards")
         for band in range(first, last + 1):
             if band not in bands:
                 sys.exit(f"Band {band} is not in the skeleton")
@@ -112,30 +118,49 @@ def parse_groups(args, bands):
 
 
 def main():
-    if len(sys.argv) < 6:
+    args = sys.argv[1:]
+    prefix = "co2_lw"
+    if args[:1] == ["--prefix"]:
+        prefix, args = args[1], args[2:]
+    if len(args) < 5:
         sys.exit(__doc__)
-    archive, parsum, skeleton, outdir = sys.argv[1:5]
+    archive, parsum, skeleton, outdir = args[:4]
     q_ratio = read_q_ratios(parsum)
     bands = read_bands(skeleton)
-    groups = parse_groups(sys.argv[5:], bands)
+    groups = parse_groups(args[4:], bands)
 
     os.makedirs(outdir, exist_ok=True)
     tmpdir = os.path.join(outdir, f".split_tmp.{os.getpid()}")
     os.makedirs(tmpdir)
-    windows = sorted((Window(b, *bands[b], cut, tmpdir) for b, cut in groups),
-                     key=lambda w: w.low)
+    try:
+        split(archive, parsum, skeleton, outdir, tmpdir, prefix, q_ratio,
+              bands, groups)
+    finally:
+        if os.path.isdir(tmpdir):
+            shutil.rmtree(tmpdir)
+
+
+def split(archive, parsum, skeleton, outdir, tmpdir, prefix, q_ratio, bands,
+          groups):
+    windows = sorted((Window(b, *bands[b], cut, tmpdir, prefix)
+                      for b, cut in groups), key=lambda w: w.low)
     nu_stop = max(w.high for w in windows)
 
     src = sys.stdin.buffer if archive == "-" else bz2.open(archive, "rb")
     hot = 1.0 / T_HOT - 1.0 / T_REF
     pending, active, first_high = 0, [], math.inf
     n_read = n_ab = 0
+    nu_prev = -math.inf
     t0 = time.time()
     next_report = 0.0
     for line in src:
         if len(line) != RECORD_LENGTH:
             sys.exit(f"Record {n_read + 1} is {len(line)} bytes, not {RECORD_LENGTH}")
         nu = float(line[3:15])
+        if nu < nu_prev:
+            sys.exit(f"Record {n_read + 1} is out of wavenumber order:"
+                     f" {nu} after {nu_prev}")
+        nu_prev = nu
         if nu > nu_stop:
             break
         n_read += 1
@@ -180,7 +205,8 @@ def main():
     if src is not sys.stdin.buffer:
         src.close()
 
-    summary = os.path.join(tmpdir, "split_summary.txt")
+    summary_name = f"split_summary_{prefix}.txt"
+    summary = os.path.join(tmpdir, summary_name)
     with open(summary, "w") as f:
         f.write(f"# HITEMP CO2 split of {archive}\n"
                 f"# skeleton {skeleton}; partition functions {parsum}\n"
@@ -196,8 +222,7 @@ def main():
                     f" {w.n_kept:10d}\n")
     for w in windows:
         os.replace(os.path.join(tmpdir, w.name), os.path.join(outdir, w.name))
-    os.replace(summary, os.path.join(outdir, "split_summary.txt"))
-    shutil.rmtree(tmpdir)
+    os.replace(summary, os.path.join(outdir, summary_name))
     print(f"Done: {len(windows)} band files in {outdir}, {time.time() - t0:.0f} s")
 
 

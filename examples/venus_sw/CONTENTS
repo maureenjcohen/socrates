@@ -112,7 +112,8 @@ split_hitemp_co2             one pass over the HITEMP 2024 CO2 archive:
                              filtered lines (S >= 1e-30 at 296 or 750 K,
                              isotopologues A and B dropped) for each band of
                              a skeleton, in the window Ccorr_k reads, and a
-                             table of line counts per band (python3 only)
+                             table of line counts per band (python3 only);
+                             --prefix names the files (co2_lw by default)
 mk_hitemp_co2_split          runs split_hitemp_co2 for the LW file, on the
                              host: bands 1-86 at 250 cm-1 cut-off, the HITEMP
                              bands of 87-314 at 100 cm-1: ./mk_hitemp_co2_split

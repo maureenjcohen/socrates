@@ -9,6 +9,7 @@ fi
 
 skelfile=$1
 if [ ! -s ${skelfile} ] ; then
+mkdir -p "$(dirname "${skelfile}")"
 
 # Create skeleton spectral file:
 # 314 bands, in order of increasing wavelength:

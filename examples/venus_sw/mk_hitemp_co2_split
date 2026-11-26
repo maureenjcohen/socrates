@@ -23,5 +23,5 @@ groups=("1-86:250")
 for range in $CO2_HITEMP_BANDS ; do
   groups+=("${range}:100")
 done
-python3 -I ./split_hitemp_co2 "$HITEMP_CO2_ARCHIVE" ../../data/gases/parsum.dat \
-  "$SKELFILE_LW" "$HITEMP_CO2_DIR" "${groups[@]}"
+python3 -I ./split_hitemp_co2 --prefix co2_lw "$HITEMP_CO2_ARCHIVE" \
+  ../../data/gases/parsum.dat "$SKELFILE_LW" "$HITEMP_CO2_DIR" "${groups[@]}"
