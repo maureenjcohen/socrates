@@ -1,14 +1,19 @@
 #!/bin/bash
-# Makes the line-by-line absorption files of the LW recipe, one band per job,
-# several jobs at a time. A job skips a band that is already complete and
+# Makes the CO2 line-by-line absorption files of the LW recipe, one band per
+# job, several jobs at a time. A job skips a band that is already complete and
 # remakes one left incomplete, so rerunning completes an interrupted set.
 # Usage: ./podman_socrates ./run_lbl_lw <jobs at once> [first last]
-# The optional band range (default 87 314) limits the CO2 bands.
+# The optional band range defaults to 87 314.
 # Threads per job: VENUS_SW_PROCS, default 8.
+# Exits non-zero if any band failed.
 set -eu
 njobs=$1
 first=${2:-87}
 last=${3:-314}
+if (( njobs < 1 || first < 87 || last > 314 || first > last )) ; then
+  echo "Need jobs >= 1 and 87 <= first <= last <= 314"
+  exit 1
+fi
 export VENUS_SW_PROCS=${VENUS_SW_PROCS:-8}
 . ./env_lw_314_venus
 mkdir -p "$LW_DATA" "$SP_DIR"
@@ -17,6 +22,6 @@ mkdir -p "$LW_DATA" "$SP_DIR"
 for b in $(seq "$first" "$last"); do echo "./mk_co2_lbl_lw_314_venus $b $b"; done \
 | xargs -P "$njobs" -I{} sh -c '{} > /dev/null 2>&1; case $? in
     0) echo "done: {}" ;;
-    3) echo "skipped, no HITEMP line file: {}" ;;
-    *) echo "FAILED: {}" ;;
+    3) echo "skipped, line file missing or empty: {}" ;;
+    *) echo "FAILED: {}"; exit 1 ;;
   esac'

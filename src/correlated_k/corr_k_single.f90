@@ -924,6 +924,7 @@ SUBROUTINE corr_k_single &
 !       A null transparent fit can be used.
         IF (l_fit_line_data .OR. l_fit_cont_data) CALL fit_transparent_int
         IF (.NOT.l_lbl_exist) kabs_all=0.0
+        IF (.NOT.l_lbl_exist .AND. l_self_broadening) kabs_all_sb=0.0
         IF (ierr /= i_normal) THEN
           cmessage='Error in fit_transparent_int'
           CALL ereport(RoutineName, ierr, cmessage)

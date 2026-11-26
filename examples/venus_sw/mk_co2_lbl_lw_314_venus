@@ -8,8 +8,9 @@
 # per-band files in HITEMP_CO2_DIR; HITRAN2020 for the rest.
 #
 # Optional arguments: first and last band (default 87 314).
-# A band is complete when Ccorr_k has written its .done marker; complete bands
-# are skipped, and an incomplete one is deleted and made again.
+# A band is complete when Ccorr_k has written its .done marker and its log
+# reports no error reading the line file; complete bands are skipped, and an
+# incomplete one is deleted and made again.
 # A failed or skipped band does not stop the others. Exit status: 1 if a
 # Ccorr_k run failed, else 3 if a band was skipped for want of its line file,
 # else 0.
@@ -23,6 +24,10 @@ fi
 
 procs=${VENUS_SW_PROCS:-8}
 . ./env_lw_314_venus
+if [[ $VENUS_SW_WORK != /* ]] ; then
+  echo "VENUS_SW_WORK must be an absolute path"
+  exit 1
+fi
 
 first=${1:-87}
 last=${2:-314}
@@ -67,15 +72,28 @@ do
     continue
   fi
   rm -f ${lbl}.nc $LW_DATA/co2_lbl_lw${i}_lm
-  Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} ${line_opt} ${line_file} \
+  # Ccorr_k runs in a directory of its own: the lock file that makes input
+  # errors fatal lives in the working directory, and a job that shared it
+  # with others would lose it when another job finished, then wait forever
+  # for input from a terminal on its first input error.
+  rundir=$LW_DATA/run/b${i}
+  mkdir -p ${rundir}
+  ( cd ${rundir} && \
+    Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} ${line_opt} ${line_file} \
     -R ${i} ${i} -c 10000.0 -i 1.0 \
     -lo 2 \
     -sb ${GAS_DATA_DIR}/gas_fractions_09_10 -lp 2 \
     -s ${SKELFILE_LW} -m $LW_DATA/co2_lbl_lw${i}_lm \
     -L ${lbl}.nc \
     -np $procs \
-    > $LW_DATA/co2_lbl_lw${i}_log 2>&1
+    > $LW_DATA/co2_lbl_lw${i}_log 2>&1 )
+  # Ccorr_k stops reading a line file at a malformed line without reporting
+  # an error, and writes the .done marker regardless.
+  if grep -q "Error reading HITRAN file" $LW_DATA/co2_lbl_lw${i}_log ; then
+    rm -f ${lbl}.done
+  fi
   if [ -e ${lbl}.done ] ; then
+    rm -rf ${rundir}
     echo "Band ${i}: made from ${line_file}"
   else
     echo "Band ${i}: FAILED, see $LW_DATA/co2_lbl_lw${i}_log"
