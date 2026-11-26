@@ -100,6 +100,24 @@ mk_uv_sw_280_venus           k-terms of SO (bands 3-15), CO2 UV (bands
                              ./podman_socrates ./mk_uv_sw_280_venus
                              [first SO band] [last SO band]
 
+Longwave spectral file, 314 bands, 1-1000 microns
+-------------------------------------------------
+env_lw_314_venus             paths for the LW file; line-by-line files in
+                             $VENUS_SW_WORK/lbl_lw; per-band HITEMP CO2 files
+                             in $VENUS_SW_WORK/hitemp_co2_lw; the LW bands
+                             whose CO2 lines come from HITEMP
+mk_sp_lw_314_venus_skel      skeleton: bands 1-115 are SW bands 136-250
+                             (1.0-5.0 um), bands 116-314 are 2000-10 cm-1
+                             in 10 cm-1 steps; 8 gases (H2O, CO2, SO2, CO,
+                             OCS, H2S, HCl, HF), H2O-H2O and CO2-CO2
+                             continua, the four cloud modes
+mk_co2_lbl_lw_314_venus      CO2 line absorption for bands 87-314
+                             (2.7-1000 um), Perrin & Hartmann chi, 100 cm-1
+                             cut-off: ./mk_co2_lbl_lw_314_venus [first last]
+run_lbl_lw                   the LW line-by-line files, one band per job:
+                             ./podman_socrates ./run_lbl_lw <jobs at once>
+                             [first last]
+
 Column runs
 -----------
 mk_venus_atm            venus_atm_obs_so2.raw, the S3 and S4 profiles,

@@ -1,0 +1,89 @@
+#!/bin/bash
+# CO2 line absorption for the 314-band LW file, bands 87-314 (2.7-1000 um):
+# Perrin & Hartmann (1989) chi (-lp 2), 100 cm-1 cut-off, 0.01 cm-1 step,
+# self-broadening. Line absorption only (-lo), with no k-term fit: the fit is
+# made at assembly from the -L file, with the weighting of the file it goes in.
+# Bands 1-86 (1.0-2.7 um) take Bezard et al. (2011) chi and are not made here.
+# Line list per band: HITEMP for the bands in CO2_HITEMP_BANDS, from the
+# per-band files in HITEMP_CO2_DIR; HITRAN2020 for the rest.
+#
+# Optional arguments: first and last band (default 87 314).
+# A band is complete when Ccorr_k has written its .done marker; complete bands
+# are skipped, and an incomplete one is deleted and made again.
+# A failed or skipped band does not stop the others. Exit status: 1 if a
+# Ccorr_k run failed, else 3 if a band was skipped for want of its line file,
+# else 0.
+
+if [ $RAD_BIN ] ; then
+  echo "Using code compiled in "$RAD_BIN
+else
+  echo "Path to code not set."
+  exit 1
+fi
+
+procs=${VENUS_SW_PROCS:-8}
+. ./env_lw_314_venus
+
+first=${1:-87}
+last=${2:-314}
+if (( first < 87 || last > 314 || first > last )) ; then
+  echo "Bands must satisfy 87 <= first <= last <= 314"
+  exit 1
+fi
+
+mkdir -p ${LW_DATA}
+mkdir -p ${SP_DIR}
+./mk_sp_lw_314_venus_skel ${SKELFILE_LW}
+
+uses_hitemp () {
+  local range
+  for range in $CO2_HITEMP_BANDS ; do
+    if (( $1 >= ${range%-*} && $1 <= ${range#*-} )) ; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+status=0
+echo "Generating CO2 line absorption data"
+for ((i = first; i <= last; i++))
+do
+  lbl=$LW_DATA/co2_lbl_lw${i}_${PT_FILE}_ph100
+  if [ -e ${lbl}.done ] ; then
+    echo "Band ${i}: complete"
+    continue
+  fi
+  if uses_hitemp ${i} ; then
+    line_opt="-D"
+    line_file=$HITEMP_CO2_DIR/co2_lw${i}.par
+  else
+    line_opt="-BD"
+    line_file=$HITRAN_CO2
+  fi
+  if [ ! -s ${line_file} ] ; then
+    echo "Band ${i}: skipped, ${line_file} not found or empty"
+    status=3
+    continue
+  fi
+  rm -f ${lbl}.nc $LW_DATA/co2_lbl_lw${i}_lm
+  Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} ${line_opt} ${line_file} \
+    -R ${i} ${i} -c 10000.0 -i 1.0 \
+    -lo 2 \
+    -sb ${GAS_DATA_DIR}/gas_fractions_09_10 -lp 2 \
+    -s ${SKELFILE_LW} -m $LW_DATA/co2_lbl_lw${i}_lm \
+    -L ${lbl}.nc \
+    -np $procs \
+    > $LW_DATA/co2_lbl_lw${i}_log 2>&1
+  if [ -e ${lbl}.done ] ; then
+    echo "Band ${i}: made from ${line_file}"
+  else
+    echo "Band ${i}: FAILED, see $LW_DATA/co2_lbl_lw${i}_log"
+    failed=1
+  fi
+done
+
+if [ -n "${failed:-}" ] ; then
+  exit 1
+fi
+exit $status

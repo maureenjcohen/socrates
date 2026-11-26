@@ -1,0 +1,4 @@
+Temperatures at which to tabulate generalised continuum absorption (Venus, 100-800 K in 20 K steps).
+*PTVAL
+1.0D+05 1.0D+02 1.2D+02 1.4D+02 1.6D+02 1.8D+02 2.0D+02 2.2D+02 2.4D+02 2.6D+02 2.8D+02 3.0D+02 3.2D+02 3.4D+02 3.6D+02 3.8D+02 4.0D+02 4.2D+02 4.4D+02 4.6D+02 4.8D+02 5.0D+02 5.2D+02 5.4D+02 5.6D+02 5.8D+02 6.0D+02 6.2D+02 6.4D+02 6.6D+02 6.8D+02 7.0D+02 7.2D+02 7.4D+02 7.6D+02 7.8D+02 8.0D+02
+*END

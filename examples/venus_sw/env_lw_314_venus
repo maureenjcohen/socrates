@@ -1,0 +1,26 @@
+# Paths and data for the 314-band longwave file. Line-by-line files go in
+# lbl_lw/ under VENUS_SW_WORK, the skeleton and spectral file in sp/.
+VENUS_SW_WORK="${VENUS_SW_WORK:?Set VENUS_SW_WORK to the work directory}"
+LINE_DATA_DIR="${LINE_DATA_DIR:?Set LINE_DATA_DIR to the HITRAN line-list directory}"
+LW_DATA="${VENUS_SW_WORK}/lbl_lw"
+SP_DIR="${VENUS_SW_WORK}/sp"
+
+# LW bands 1-115 have the edges of SW bands 136-250, so a line-by-line file
+# made for LW band b also serves SW band b+135, and the reverse.
+SKELFILE_LW="$SP_DIR/sp_lw_314_venus_skel"
+
+GAS_DATA_DIR="${RAD_DATA}/gases"
+PT_FILE="ptVenus"
+
+HITRAN_CO2="$LINE_DATA_DIR/HITRAN2020_CO2.bpar"
+# Filtered HITEMP 2024 CO2 (S >= 1e-30 cm molecule-1 at 296 or 750 K,
+# isotopologues A and B dropped), one 160-character .par file per LW band:
+# co2_lw<band>.par holds every line within the cut-off (100 cm-1) of the band.
+HITEMP_CO2_DIR="${VENUS_SW_WORK}/hitemp_co2_lw"
+
+# LW bands (87-314) whose CO2 lines come from HITEMP: every band overlapping
+# a 100 cm-1 interval where HITEMP's summed line strength at 735 K is at least
+# 1.10 times HITRAN's (0-500, 800-900, 1400-1800, 2100-2200, 2500-3400 cm-1).
+# These are the windows and band gaps, where the deep atmosphere is partly
+# transparent and HITEMP's hot bands matter. The other bands take HITRAN2020.
+CO2_HITEMP_BANDS="91-105 111-113 136-175 226-235 266-314"
