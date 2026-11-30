@@ -104,10 +104,10 @@ Longwave spectral file, 314 bands, 1-1000 microns
 -------------------------------------------------
 env_lw_314_venus             paths for the LW file; line-by-line files in
                              $VENUS_SW_WORK/lbl_lw; the HITEMP CO2 archive
-                             (HITEMP_CO2_ARCHIVE) and its per-band files
-                             (HITEMP_CO2_DIR) under /exomars/data/external
-                             by default; the LW bands whose CO2 lines come
-                             from HITEMP
+                             (HITEMP_CO2_ARCHIVE) under /exomars/data/external 
+                             and its per-band files (HITEMP_CO2_DIR) beside the 
+                             HITRAN line lists by default; the LW bands 
+                             whose CO2 lines come from HITEMP
 split_hitemp_co2             one pass over the HITEMP 2024 CO2 archive:
                              filtered lines (S >= 1e-30 at 296 or 750 K,
                              isotopologues A and B dropped) for each band of

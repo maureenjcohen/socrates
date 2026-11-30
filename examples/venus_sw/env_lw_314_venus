@@ -22,7 +22,7 @@ HITRAN_CO2="$LINE_DATA_DIR/HITRAN2020_CO2.bpar"
 # beyond the band's upper cut-off. podman_socrates mounts HITEMP_CO2_DIR
 # read-only.
 HITEMP_CO2_ARCHIVE="${HITEMP_CO2_ARCHIVE:-/exomars/data/external/hitemp/co2_2024/02_HITEMP2024.par.bz2}"
-HITEMP_CO2_DIR="${HITEMP_CO2_DIR:-/exomars/data/external/hitemp/co2_2024/split_lw314}"
+HITEMP_CO2_DIR="${HITEMP_CO2_DIR:-/exomars/projects/mc5526/socrates/hitemp_co2_lw314}"
 
 # LW bands (87-314) whose CO2 lines come from HITEMP: every band overlapping
 # a 100 cm-1 interval where HITEMP's summed line strength at 735 K is at least
