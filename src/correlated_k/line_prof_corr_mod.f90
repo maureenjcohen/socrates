@@ -140,7 +140,7 @@ END FUNCTION line_prof_corr
 ! strength; the other corrections are not renormalised. The Doppler width
 ! is left out of A: it is far smaller than the 3 cm-1 core in which chi is
 ! 1, and where it dominates the line lies wholly inside that core.
-REAL (RealK) FUNCTION line_prof_norm(alpha_lorentz, line_cutoff, &
+PURE REAL (RealK) FUNCTION line_prof_norm(alpha_lorentz, line_cutoff, &
   i_line_prof_corr)
 
 ! Input variables
@@ -173,8 +173,9 @@ REAL (RealK) FUNCTION line_prof_norm(alpha_lorentz, line_cutoff, &
 
   CASE (ip_lpc_co2_bezard2011)
 !   With delta = hwhm*TAN(theta) the Lorentz profile times d(delta) is
-!   d(theta)/pi, so each piece's area is chi averaged over theta. The core
-!   is exact; each exponential piece is smooth in theta and is integrated
+!   d(theta)/pi, so a piece covering both sides of the line has area
+!   (2/pi) times the integral of chi over theta on one side. The core is
+!   exact; each exponential piece is smooth in theta and is integrated
 !   with 8-point Gauss-Legendre.
     hwhm      = alpha_lorentz*0.01_RealK
     delta_max = MIN(line_cutoff*0.01_RealK, bz_edge(4))
@@ -198,7 +199,7 @@ REAL (RealK) FUNCTION line_prof_norm(alpha_lorentz, line_cutoff, &
 END FUNCTION line_prof_norm
 
 ! Bezard et al. (2011) chi factor at distance delta (cm-1) from line centre
-REAL (RealK) FUNCTION bezard_chi(delta)
+PURE REAL (RealK) FUNCTION bezard_chi(delta)
 
   REAL (RealK), INTENT(IN) :: delta
 !   Distance from line centre in cm-1
