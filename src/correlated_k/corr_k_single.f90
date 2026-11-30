@@ -45,7 +45,8 @@ SUBROUTINE corr_k_single &
   USE gas_list_pcf
   USE weighting_pcf, ONLY: ip_weight_planck, ip_weight_d_planck
   USE h2o_continuum, ONLY: self_continuum, foreign_continuum, sat_vap_press
-  USE line_prof_corr_mod, ONLY: line_prof_corr, set_line_prof_corr_cnst
+  USE line_prof_corr_mod, ONLY: line_prof_corr, line_prof_norm, &
+                                set_line_prof_corr_cnst
   USE errormessagelength_mod, ONLY: errormessagelength
   USE ereport_mod, ONLY: ereport
 
@@ -59,6 +60,8 @@ SUBROUTINE corr_k_single &
     REAL  (RealK) :: alpha_lorentz_air
     REAL  (RealK) :: alpha_lorentz_self
     REAL  (RealK) :: alpha_doppler
+    REAL  (RealK) :: prof_norm
+!     Factor restoring the line's strength after its profile correction
   END TYPE StrLineParam
 !
   TYPE (StrLineParam), Allocatable, Dimension(:) :: adj_line_parm
@@ -1024,6 +1027,9 @@ SUBROUTINE corr_k_single &
                   adj_line_parm(i) % alpha_lorentz_air, &
                   adj_line_parm(i) % alpha_lorentz_self, &
                   adj_line_parm(i) % alpha_doppler)
+                adj_line_parm(i) % prof_norm = line_prof_norm( &
+                  adj_line_parm(i) % alpha_lorentz, line_cutoff, &
+                  i_line_prof_corr)
               ENDDO
 !$OMP END PARALLEL DO
 !
@@ -2131,7 +2137,8 @@ CONTAINS
 !       be in a situation where this is applied outside the cut-off.
         IF (l_ckd_cutoff) kabs_line = kabs_line-k_cutoff(i)
 !
-        kabs(j) = kabs(j) + kabs_line*line_prof_corr( &
+        kabs(j) = kabs(j) + kabs_line*adj_line_parm(i) % prof_norm* &
+          line_prof_corr( &
           nu_wgt(j), &
           adj_line_parm(i) % line_centre, &
           adj_line_parm(i) % alpha_lorentz_air, &

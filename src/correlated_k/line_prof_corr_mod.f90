@@ -22,10 +22,35 @@ IMPLICIT NONE
 !   No correction applied
   INTEGER, PARAMETER :: ip_lpc_co2_ph1989 = 2
 !   Corrections to CO2 line profiles from Perrin & Hartmann (1989)
+  INTEGER, PARAMETER :: ip_lpc_co2_bezard2011 = 3
+!   Corrections to CO2 line profiles from Bezard et al. (2011), with each
+!   line renormalised to unit area within the cut-off
 
 ! Various constants used in line profile correction calculations
   REAL (RealK) :: &
     b_co2(3), b_n2(3)
+
+! Bezard et al. (2011, Table 2) chi factor: 1 within bz_edge(1) of the
+! line centre, bz_amp(k)*EXP(-delta/bz_scale(k)) between bz_edge(k) and
+! bz_edge(k+1), and 0 beyond bz_edge(4). Distances in cm-1.
+  REAL (RealK), PARAMETER :: bz_edge(4) = &
+    [3.0_RealK, 20.0_RealK, 120.0_RealK, 250.0_RealK]
+  REAL (RealK), PARAMETER :: bz_amp(3) = &
+    [1.2214_RealK, 0.3477_RealK, 0.7276_RealK]
+  REAL (RealK), PARAMETER :: bz_scale(3) = &
+    [15.0_RealK, 260.0_RealK, 100.0_RealK]
+
+! 8-point Gauss-Legendre nodes and weights on [-1, 1]
+  REAL (RealK), PARAMETER :: gl_node(8) = &
+    [-0.9602898564975363_RealK, -0.7966664774136267_RealK, &
+     -0.5255324099163290_RealK, -0.1834346424956498_RealK, &
+      0.1834346424956498_RealK,  0.5255324099163290_RealK, &
+      0.7966664774136267_RealK,  0.9602898564975363_RealK]
+  REAL (RealK), PARAMETER :: gl_weight(8) = &
+    [0.1012285362903763_RealK, 0.2223810344533745_RealK, &
+     0.3137066458778873_RealK, 0.3626837833783620_RealK, &
+     0.3626837833783620_RealK, 0.3137066458778873_RealK, &
+     0.2223810344533745_RealK, 0.1012285362903763_RealK]
 
 CONTAINS
 
@@ -97,6 +122,9 @@ REAL (RealK) FUNCTION line_prof_corr(nu, nu_line, alpha_lorentz_air &
                       +alpha_lorentz_self*line_prof_corr_self)/ &
                      (alpha_lorentz_air + alpha_lorentz_self)
 
+  CASE (ip_lpc_co2_bezard2011)
+    line_prof_corr = bezard_chi(ABS(nu - nu_line)*0.01_RealK)
+
   CASE DEFAULT
     WRITE(*,'(a)') &
       '***Error: Invalid line profile type.'
@@ -105,6 +133,89 @@ REAL (RealK) FUNCTION line_prof_corr(nu, nu_line, alpha_lorentz_air &
   END SELECT
 
 END FUNCTION line_prof_corr
+
+! Factor by which a line is multiplied after its profile correction.
+! For Bezard et al. (2011) it is 1/A, where A is the area of the Lorentz
+! profile times chi within the cut-off, so that each line keeps its full
+! strength; the other corrections are not renormalised. The Doppler width
+! is left out of A: it is far smaller than the 3 cm-1 core in which chi is
+! 1, and where it dominates the line lies wholly inside that core.
+REAL (RealK) FUNCTION line_prof_norm(alpha_lorentz, line_cutoff, &
+  i_line_prof_corr)
+
+! Input variables
+  REAL (RealK), INTENT(IN) :: &
+      alpha_lorentz &
+!       Total Lorentz HWHM in m-1
+    , line_cutoff
+!       Line cut-off in m-1
+  INTEGER, INTENT(IN) :: &
+      i_line_prof_corr
+!       Line correction type
+
+! Local variables
+  REAL (RealK), PARAMETER :: pi = 3.14159265358979323846_RealK
+  INTEGER :: k
+!   Index of a piece of chi
+  REAL (RealK) :: &
+      hwhm &
+!       Lorentz HWHM in cm-1
+    , delta_max &
+!       Largest distance from line centre at which the line is kept, cm-1
+    , theta_low, theta_high &
+!       Limits of a piece in theta = ATAN(delta/hwhm)
+    , theta_mid, theta_half &
+!       Midpoint and half-width of a piece in theta
+    , area
+!       Area of the corrected line within the cut-off
+
+  SELECT CASE (i_line_prof_corr)
+
+  CASE (ip_lpc_co2_bezard2011)
+!   With delta = hwhm*TAN(theta) the Lorentz profile times d(delta) is
+!   d(theta)/pi, so each piece's area is chi averaged over theta. The core
+!   is exact; each exponential piece is smooth in theta and is integrated
+!   with 8-point Gauss-Legendre.
+    hwhm      = alpha_lorentz*0.01_RealK
+    delta_max = MIN(line_cutoff*0.01_RealK, bz_edge(4))
+    area = 2.0_RealK/pi*ATAN(MIN(bz_edge(1), delta_max)/hwhm)
+    DO k = 1, 3
+      IF (delta_max <= bz_edge(k)) EXIT
+      theta_low  = ATAN(bz_edge(k)/hwhm)
+      theta_high = ATAN(MIN(bz_edge(k+1), delta_max)/hwhm)
+      theta_mid  = 0.5_RealK*(theta_high + theta_low)
+      theta_half = 0.5_RealK*(theta_high - theta_low)
+      area = area + 2.0_RealK/pi*theta_half*bz_amp(k)*SUM(gl_weight* &
+        EXP(-hwhm*TAN(theta_mid + theta_half*gl_node)/bz_scale(k)))
+    END DO
+    line_prof_norm = 1.0_RealK/area
+
+  CASE DEFAULT
+    line_prof_norm = 1.0_RealK
+
+  END SELECT
+
+END FUNCTION line_prof_norm
+
+! Bezard et al. (2011) chi factor at distance delta (cm-1) from line centre
+REAL (RealK) FUNCTION bezard_chi(delta)
+
+  REAL (RealK), INTENT(IN) :: delta
+!   Distance from line centre in cm-1
+
+  IF (delta < bz_edge(1)) THEN
+    bezard_chi = 1.0_RealK
+  ELSE IF (delta < bz_edge(2)) THEN
+    bezard_chi = bz_amp(1)*EXP(-delta/bz_scale(1))
+  ELSE IF (delta < bz_edge(3)) THEN
+    bezard_chi = bz_amp(2)*EXP(-delta/bz_scale(2))
+  ELSE IF (delta < bz_edge(4)) THEN
+    bezard_chi = bz_amp(3)*EXP(-delta/bz_scale(3))
+  ELSE
+    bezard_chi = 0.0_RealK
+  END IF
+
+END FUNCTION bezard_chi
 
 ! Set constants needed in calculation of line profile corrections
 SUBROUTINE set_line_prof_corr_cnst(t_calc, i_line_prof_corr)
