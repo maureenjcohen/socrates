@@ -1,13 +1,15 @@
 #!/bin/bash
-# CO2 line absorption for the 314-band LW file, bands 87-314 (2.7-1000 um):
-# Perrin & Hartmann (1989) chi (-lp 2), 100 cm-1 cut-off, 0.01 cm-1 step,
-# self-broadening. Line absorption only (-lo), with no k-term fit: the fit is
+# CO2 line absorption for the 314-band LW file: 0.01 cm-1 step,
+# self-broadening, line absorption only (-lo), with no k-term fit: the fit is
 # made at assembly from the -L file, with the weighting of the file it goes in.
-# Bands 1-86 (1.0-2.7 um) take Bezard et al. (2011) chi and are not made here.
-# Line list per band: HITEMP for the bands in CO2_HITEMP_BANDS, from the
-# per-band files in HITEMP_CO2_DIR; HITRAN2020 for the rest.
+#   Bands 1-86 (1.0-2.7 um): Bezard et al. (2011) chi renormalised per line
+#   (-lp 3), 250 cm-1 cut-off, HITEMP lines; -L files *_bz250.
+#   Bands 87-314 (2.7-1000 um): Perrin & Hartmann (1989) chi (-lp 2),
+#   100 cm-1 cut-off; HITEMP lines for the bands in CO2_HITEMP_BANDS,
+#   HITRAN2020 for the rest; -L files *_ph100.
+# HITEMP lines come from the per-band files in HITEMP_CO2_DIR.
 #
-# Optional arguments: first and last band (default 87 314).
+# Optional arguments: first and last band (default 1 314).
 # A band is complete when Ccorr_k has written its .done marker and its log
 # reports no error reading the line file; complete bands are skipped, and an
 # incomplete one is deleted and made again.
@@ -29,10 +31,10 @@ if [[ $VENUS_SW_WORK != /* ]] ; then
   exit 1
 fi
 
-first=${1:-87}
+first=${1:-1}
 last=${2:-314}
-if (( first < 87 || last > 314 || first > last )) ; then
-  echo "Bands must satisfy 87 <= first <= last <= 314"
+if (( first < 1 || last > 314 || first > last )) ; then
+  echo "Bands must satisfy 1 <= first <= last <= 314"
   exit 1
 fi
 
@@ -54,12 +56,17 @@ status=0
 echo "Generating CO2 line absorption data"
 for ((i = first; i <= last; i++))
 do
-  lbl=$LW_DATA/co2_lbl_lw${i}_${PT_FILE}_ph100
+  if (( i <= 86 )) ; then
+    profile="-lp 3" ; cutoff=25000.0 ; tag=bz250
+  else
+    profile="-lp 2" ; cutoff=10000.0 ; tag=ph100
+  fi
+  lbl=$LW_DATA/co2_lbl_lw${i}_${PT_FILE}_${tag}
   if [ -e ${lbl}.done ] ; then
     echo "Band ${i}: complete"
     continue
   fi
-  if uses_hitemp ${i} ; then
+  if (( i <= 86 )) || uses_hitemp ${i} ; then
     line_opt="-D"
     line_file=$HITEMP_CO2_DIR/co2_lw${i}.par
   else
@@ -80,9 +87,9 @@ do
   mkdir -p ${rundir}
   ( cd ${rundir} && \
     Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} ${line_opt} ${line_file} \
-    -R ${i} ${i} -c 10000.0 -i 1.0 \
+    -R ${i} ${i} -c ${cutoff} -i 1.0 \
     -lo 2 \
-    -sb ${GAS_DATA_DIR}/gas_fractions_09_10 -lp 2 \
+    -sb ${GAS_DATA_DIR}/gas_fractions_09_10 ${profile} \
     -s ${SKELFILE_LW} -m $LW_DATA/co2_lbl_lw${i}_lm \
     -L ${lbl}.nc \
     -np $procs \

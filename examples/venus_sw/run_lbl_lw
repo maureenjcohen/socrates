@@ -3,15 +3,15 @@
 # job, several jobs at a time. A job skips a band that is already complete and
 # remakes one left incomplete, so rerunning completes an interrupted set.
 # Usage: ./podman_socrates ./run_lbl_lw <jobs at once> [first last]
-# The optional band range defaults to 87 314.
+# The optional band range defaults to 1 314.
 # Threads per job: VENUS_SW_PROCS, default 8.
 # Exits non-zero if any band failed.
 set -eu
 njobs=$1
-first=${2:-87}
+first=${2:-1}
 last=${3:-314}
-if (( njobs < 1 || first < 87 || last > 314 || first > last )) ; then
-  echo "Need jobs >= 1 and 87 <= first <= last <= 314"
+if (( njobs < 1 || first < 1 || last > 314 || first > last )) ; then
+  echo "Need jobs >= 1 and 1 <= first <= last <= 314"
   exit 1
 fi
 export VENUS_SW_PROCS=${VENUS_SW_PROCS:-8}

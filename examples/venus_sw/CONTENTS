@@ -122,12 +122,18 @@ mk_sp_lw_314_venus_skel      skeleton: bands 1-115 are SW bands 136-250
                              in 10 cm-1 steps; 8 gases (H2O, CO2, SO2, CO,
                              OCS, H2S, HCl, HF), H2O-H2O and CO2-CO2
                              continua, the four cloud modes
-mk_co2_lbl_lw_314_venus      CO2 line absorption for bands 87-314
-                             (2.7-1000 um), Perrin & Hartmann chi, 100 cm-1
-                             cut-off: ./mk_co2_lbl_lw_314_venus [first last]
+mk_co2_lbl_lw_314_venus      CO2 line absorption: bands 1-86 (1.0-2.7 um)
+                             Bezard chi renormalised, 250 cm-1 cut-off,
+                             HITEMP; bands 87-314 (2.7-1000 um) Perrin &
+                             Hartmann chi, 100 cm-1 cut-off:
+                             ./mk_co2_lbl_lw_314_venus [first last]
 run_lbl_lw                   the LW CO2 line-by-line files, one band per job:
                              ./podman_socrates ./run_lbl_lw <jobs at once>
                              [first last]
+fix_cia_layout               rewrites the blocks of a HITRAN CIA file whose
+                             temperature or values Ccorr_k's fixed-column
+                             read gets wrong, and checks the result:
+                             ./fix_cia_layout <in .cia> <out .cia>
 
 Column runs
 -----------
