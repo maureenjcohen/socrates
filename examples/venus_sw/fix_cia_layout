@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Rewrites a HITRAN CIA file so that Ccorr_k reads every block correctly.
+
+Ccorr_k reads CIA headers with the format
+(a20,2f10.4,i7,f7.2,e7.3,1pe10.3,a5,a21,i3) and data lines with
+(f10.4,1x,e10.3). Some HITRAN CIA files mix blocks in this layout with
+blocks in which:
+  - the temperature has no decimal point, so f7.2 reads 295 as 2.95;
+  - the value has five significant digits after two spaces, so the
+    10-character field drops the last digit of the exponent and reads
+    8.7759E-49 as 8.7759E-4.
+Neither is reported as an error. This script rewrites only the fields that a
+fixed-column read gets wrong: the temperature as f7.2, and the value as a
+10-character field after one space (five significant digits, four for
+negative values, which Ccorr_k sets to zero). Every other line is copied
+unchanged. It then reads the output as Ccorr_k does and stops with an error
+if any header or value differs from the input.
+
+Usage: fix_cia_layout <input .cia> <output .cia>
+"""
+import sys
+
+HEADER_MIN_LENGTH = 40      # data lines are shorter than this
+T_COLS = slice(47, 54)      # f7.2 temperature field
+NU_COLS = slice(0, 10)      # f10.4 wavenumber field
+VAL_COLS = slice(11, 21)    # e10.3 value field, after 1x
+
+
+def fortran_real(field):
+    """Value of a Fortran F or E input field: with no decimal point in the
+    field, the last two digits are taken as decimals (f7.2)."""
+    s = field.strip()
+    if "." not in s and "e" not in s.lower():
+        return float(s) / 100.0
+    return float(s)
+
+
+def fix_header(line):
+    t = float(line.split()[4])
+    if fortran_real(line[T_COLS]) == t:
+        return line, False
+    return line[:47] + f"{t:7.2f}" + line[54:], True
+
+
+def fix_data(line):
+    nu, val = (float(x) for x in line.split())
+    if (fortran_real(line[NU_COLS]) == nu
+            and fortran_real(line[VAL_COLS]) == val):
+        return line, False
+    text = f"{val:10.4E}" if val >= 0.0 else f"{val:10.3E}"
+    return f"{line[NU_COLS]} {text}\n", True
+
+
+def check(lines_in, lines_out):
+    for n, (a, b) in enumerate(zip(lines_in, lines_out), start=1):
+        if len(a) > HEADER_MIN_LENGTH:
+            ok = (b[:47] == a[:47] and b[54:] == a[54:]
+                  and fortran_real(b[T_COLS]) == float(a.split()[4]))
+        else:
+            nu, val = (float(x) for x in a.split())
+            got = fortran_real(b[VAL_COLS])
+            tol = 5.0e-4 * abs(val) if val < 0.0 else 0.0
+            ok = (fortran_real(b[NU_COLS]) == nu
+                  and abs(got - val) <= tol)
+        if not ok:
+            sys.exit(f"Line {n} does not read back correctly:\n{a}{b}")
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    with open(sys.argv[1]) as f:
+        lines_in = f.readlines()
+    lines_out = []
+    n_head = n_data = 0
+    for line in lines_in:
+        if len(line) > HEADER_MIN_LENGTH:
+            line, changed = fix_header(line)
+            n_head += changed
+        else:
+            line, changed = fix_data(line)
+            n_data += changed
+        lines_out.append(line)
+    check(lines_in, lines_out)
+    with open(sys.argv[2], "w") as f:
+        f.writelines(lines_out)
+    print(f"{len(lines_in)} lines; rewrote {n_head} headers and"
+          f" {n_data} data lines; all read back correctly")
+
+
+if __name__ == "__main__":
+    main()
