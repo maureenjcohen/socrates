@@ -2285,6 +2285,8 @@ CONTAINS
 !     Temperature interpolation weights
     INTEGER :: map_cia(num_cia_lines_in_band)
 !     Mapping of CIA data entries to strictly increasing tempeatures
+    INTEGER :: idx_cia(num_cia_lines_in_band)
+!     Indices of the CIA data entries with data at current wavenumber
 
 
 !   Calculate the monochromatic absorption coefficients at each
@@ -2308,8 +2310,9 @@ CONTAINS
         IF ( cia(i)%head%wavenumber_min <= waveno .AND. &
              cia(i)%head%wavenumber_max >= waveno ) THEN
 !         Data for this wavenumber exists in this entry
-          t_cia(i) = cia(i)%head%temperature
           n_t_cia = n_t_cia + 1
+          t_cia(n_t_cia) = cia(i)%head%temperature
+          idx_cia(n_t_cia) = i
         END IF
       END DO
 
@@ -2320,20 +2323,23 @@ CONTAINS
 
 !       Perform interpolation in wavenumber and temperature
         IF (t_calc(ipt) <= t_cia(map_cia(1))) THEN
-          kabs(j) = interp1d(cia(map_cia(1))%wavenumber, &
-            cia(map_cia(1))%data, waveno, cia(map_cia(1))%head%no_pts)
+          kabs(j) = interp1d(cia(idx_cia(map_cia(1)))%wavenumber, &
+            cia(idx_cia(map_cia(1)))%data, waveno, &
+            cia(idx_cia(map_cia(1)))%head%no_pts)
         ELSE IF (t_calc(ipt) >= t_cia(map_cia(n_t_cia))) THEN
-          kabs(j) = interp1d(cia(map_cia(n_t_cia))%wavenumber, &
-            cia(map_cia(n_t_cia))%data, waveno, &
-            cia(map_cia(n_t_cia))%head%no_pts)
+          kabs(j) = interp1d(cia(idx_cia(map_cia(n_t_cia)))%wavenumber, &
+            cia(idx_cia(map_cia(n_t_cia)))%data, waveno, &
+            cia(idx_cia(map_cia(n_t_cia)))%head%no_pts)
         ELSE
           DO i = 1, n_t_cia - 1
             IF (t_calc(ipt) >= t_cia(map_cia(i)) .AND. &
                 t_calc(ipt) <= t_cia(map_cia(i+1))) THEN
-              kabs_t1 = interp1d(cia(map_cia(i))%wavenumber, &
-                cia(map_cia(i))%data, waveno, cia(map_cia(i))%head%no_pts)
-              kabs_t2 = interp1d(cia(map_cia(i+1))%wavenumber, &
-                cia(map_cia(i+1))%data, waveno, cia(map_cia(i+1))%head%no_pts)
+              kabs_t1 = interp1d(cia(idx_cia(map_cia(i)))%wavenumber, &
+                cia(idx_cia(map_cia(i)))%data, waveno, &
+                cia(idx_cia(map_cia(i)))%head%no_pts)
+              kabs_t2 = interp1d(cia(idx_cia(map_cia(i+1)))%wavenumber, &
+                cia(idx_cia(map_cia(i+1)))%data, waveno, &
+                cia(idx_cia(map_cia(i+1)))%head%no_pts)
               wgt_t1 = (t_cia(map_cia(i+1)) - t_calc(ipt))/ &
                 (t_cia(map_cia(i+1)) - t_cia(map_cia(i)))
               wgt_t2 = 1.0_RealK - wgt_t1
