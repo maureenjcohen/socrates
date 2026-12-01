@@ -19,7 +19,9 @@ export VENUS_SW_PROCS=${VENUS_SW_PROCS:-8}
 mkdir -p "$LW_DATA" "$SP_DIR"
 ./mk_sp_lw_314_venus_skel "$SKELFILE_LW" > /dev/null
 
-for b in $(seq "$first" "$last"); do echo "./mk_co2_lbl_lw_314_venus $b $b"; done \
+# Bands start from the last down: the line-heaviest bands of 1-86 are the
+# highest-numbered, and started first they do not run on alone at the end.
+for b in $(seq "$last" -1 "$first"); do echo "./mk_co2_lbl_lw_314_venus $b $b"; done \
 | xargs -P "$njobs" -I{} sh -c '{} > /dev/null 2>&1; case $? in
     0) echo "done: {}" ;;
     3) echo "skipped, line file missing or empty: {}" ;;
