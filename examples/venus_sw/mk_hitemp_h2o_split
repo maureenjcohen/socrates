@@ -1,0 +1,26 @@
+#!/bin/bash
+# Makes the per-band H2O line files of the LW file with split_hitemp_h2o:
+# every band, with the 25 cm-1 cut-off of the H2O lines. Bands 1-115 have the
+# edges of SW bands 136-250, so these files serve the SW file too.
+# Runs on the host, outside the container: it needs only python3, and the
+# archives and the line files stay where they are kept.
+# Needs the LW skeleton, which every LW line-by-line script makes.
+# Usage: ./mk_hitemp_h2o_split
+set -e
+. ./env_lw_314_venus
+if [ ! -s "$SKELFILE_LW" ] ; then
+  echo "No skeleton at $SKELFILE_LW;"
+  echo "make it with ./podman_socrates ./mk_sp_lw_314_venus_skel $SKELFILE_LW"
+  exit 1
+fi
+if ! ls "$HITEMP_H2O_ZIPDIR"/01_*_HITEMP2010.zip > /dev/null 2>&1 ; then
+  echo "No 01_*_HITEMP2010.zip files in $HITEMP_H2O_ZIPDIR"
+  exit 1
+fi
+if [ ! -s "$HITRAN_H2O" ] ; then
+  echo "$HITRAN_H2O not found or empty"
+  exit 1
+fi
+python3 -I ./split_hitemp_h2o --prefix h2o_lw --dh 120 "$HITEMP_H2O_ZIPDIR" \
+  "$HITRAN_H2O" ../../data/gases/parsum.dat "$SKELFILE_LW" "$HITEMP_H2O_DIR" \
+  1-314:25

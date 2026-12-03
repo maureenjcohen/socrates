@@ -1,0 +1,97 @@
+#!/bin/bash
+# H2O line absorption for the 314-band LW file, one -L file per band, with no
+# k-term fit: the fit is made at assembly from the -L files. Lines from the
+# per-band files of mk_hitemp_h2o_split (HITEMP2010 H2O with HDO and D2O from
+# HITRAN2020 at the Venus D/H ratio), air-broadened widths, 25 cm-1 cut-off,
+# 0.01 cm-1 step. -k removes the CKD plinth from each line inside the
+# cut-off and -x adds the foreign continuum, as in the SW file, so bands
+# 1-115 serve SW bands 136-250.
+#
+# Usage: ./mk_h2o_lbl_lw_314_venus [first last]
+# The optional band range defaults to 1 314.
+# A band is complete when Ccorr_k has written its .done marker and its log
+# reports no error reading the line file; complete bands are skipped, and an
+# incomplete one is deleted and made again.
+# A failed or skipped band does not stop the others. Exit status: 1 if a
+# Ccorr_k run failed, else 3 if a band was skipped for want of its line file,
+# else 0.
+
+if [ $RAD_BIN ] ; then
+  echo "Using code compiled in "$RAD_BIN
+else
+  echo "Path to code not set."
+  exit 1
+fi
+
+procs=${VENUS_SW_PROCS:-8}
+. ./env_lw_314_venus
+if [[ $VENUS_SW_WORK != /* ]] ; then
+  echo "VENUS_SW_WORK must be an absolute path"
+  exit 1
+fi
+
+first=${1:-1}
+last=${2:-314}
+if (( first < 1 || last > 314 || first > last )) ; then
+  echo "Bands must satisfy 1 <= first <= last <= 314"
+  exit 1
+fi
+if [ ! -s ${CONT_H2O_FRN} ] ; then
+  echo "${CONT_H2O_FRN} not found or empty"
+  exit 1
+fi
+
+mkdir -p ${LW_DATA}
+mkdir -p ${SP_DIR}
+./mk_sp_lw_314_venus_skel ${SKELFILE_LW}
+
+status=0
+echo "Generating H2O line absorption data"
+for ((i = first; i <= last; i++))
+do
+  lbl=$LW_DATA/h2o_lbl_lw${i}_${PT_FILE}
+  log=$LW_DATA/h2o_lbl_lw${i}_log
+  if [ -e ${lbl}.done ] ; then
+    echo "Band ${i}: complete"
+    continue
+  fi
+  line_file=$HITEMP_H2O_DIR/h2o_lw${i}.par
+  if [ ! -s ${line_file} ] ; then
+    echo "Band ${i}: skipped, ${line_file} not found or empty"
+    status=3
+    continue
+  fi
+  rm -f ${lbl}.nc $LW_DATA/h2o_lbl_lw${i}_lm
+  # Ccorr_k runs in a directory of its own: the lock file that makes input
+  # errors fatal lives in the working directory, and a job that shared it
+  # with others would lose it when another job finished, then wait forever
+  # for input from a terminal on its first input error.
+  rundir=$LW_DATA/run/h2o${i}
+  mkdir -p ${rundir}
+  ( cd ${rundir} && \
+    Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} -D ${line_file} \
+    -R ${i} ${i} -c 2500.0 -i 1.0 \
+    -lo 1 \
+    -k -x ${CONT_H2O_FRN} \
+    -s ${SKELFILE_LW} -m $LW_DATA/h2o_lbl_lw${i}_lm \
+    -L ${lbl}.nc \
+    -np $procs \
+    > ${log} 2>&1 )
+  # Ccorr_k stops reading a line file at a malformed line without reporting
+  # an error, and writes the .done marker regardless.
+  if grep -q "Error reading HITRAN file" ${log} ; then
+    rm -f ${lbl}.done
+  fi
+  if [ -e ${lbl}.done ] ; then
+    rm -rf ${rundir}
+    echo "Band ${i}: made from ${line_file}"
+  else
+    echo "Band ${i}: FAILED, see ${log}"
+    failed=1
+  fi
+done
+
+if [ -n "${failed:-}" ] ; then
+  exit 1
+fi
+exit $status

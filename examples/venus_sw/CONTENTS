@@ -107,7 +107,9 @@ env_lw_314_venus             paths for the LW file; line-by-line files in
                              (HITEMP_CO2_ARCHIVE) under /exomars/data/external 
                              and its per-band files (HITEMP_CO2_DIR) beside the 
                              HITRAN line lists by default; the LW bands 
-                             whose CO2 lines come from HITEMP
+                             whose CO2 lines come from HITEMP; the HITEMP2010
+                             H2O archives (HITEMP_H2O_ZIPDIR) and the per-band
+                             H2O files (HITEMP_H2O_DIR)
 split_hitemp_co2             one pass over the HITEMP 2024 CO2 archive:
                              filtered lines (S >= 1e-30 at 296 or 750 K,
                              isotopologues A and B dropped) for each band of
@@ -117,6 +119,14 @@ split_hitemp_co2             one pass over the HITEMP 2024 CO2 archive:
 mk_hitemp_co2_split          runs split_hitemp_co2 for the LW file, on the
                              host: bands 1-86 at 250 cm-1 cut-off, the HITEMP
                              bands of 87-314 at 100 cm-1: ./mk_hitemp_co2_split
+split_hitemp_h2o             per-band H2O line files from the HITEMP2010
+                             archives (isotopologues 1-3, S >= 1e-30 at 296
+                             or 750 K) and HITRAN2020 (HDO x 120, D2O x 120^2
+                             by default, --dh), with a table of line counts
+                             per band (python3 only)
+mk_hitemp_h2o_split          runs split_hitemp_h2o for the LW file, on the
+                             host: all bands at 25 cm-1 cut-off:
+                             ./mk_hitemp_h2o_split
 mk_sp_lw_314_venus_skel      skeleton: bands 1-115 are SW bands 136-250
                              (1.0-5.0 um), bands 116-314 are 2000-10 cm-1
                              in 10 cm-1 steps; 8 gases (H2O, CO2, SO2, CO,
@@ -136,8 +146,13 @@ mk_minor_lbl_lw_314_venus    line absorption of SO2, CO, OCS, H2S, HCl or HF
                              bands 1-115); a band with no lines gets a
                              .nolines marker:
                              ./mk_minor_lbl_lw_314_venus <gas> [first last]
-run_minor_lbl_lw             the LW minor-gas line-by-line files, one gas and
-                             band per job: ./podman_socrates
+mk_h2o_lbl_lw_314_venus      H2O line absorption, bands 1-314, from the
+                             split files: 25 cm-1 cut-off, CKD plinth removed
+                             (-k), foreign continuum added (-x caviar_frn):
+                             ./mk_h2o_lbl_lw_314_venus [first last]
+run_minor_lbl_lw             the LW line-by-line files of the gases other
+                             than CO2, one gas and band per job (h2o only
+                             when named): ./podman_socrates
                              ./run_minor_lbl_lw <jobs at once> [gas ...]
 fix_cia_layout               rewrites the blocks of a HITRAN CIA file whose
                              temperature or values Ccorr_k's fixed-column

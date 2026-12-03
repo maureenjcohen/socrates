@@ -1,10 +1,12 @@
 #!/bin/bash
-# Makes the minor-gas line-by-line absorption files of the LW recipe for
-# bands 116-314, one gas and band per job, several jobs at a time. A job skips
-# a band that is already complete or has no lines and remakes one left
-# incomplete, so rerunning completes an interrupted set.
+# Makes the line-by-line absorption files of the LW recipe for gases other
+# than CO2, one gas and band per job, several jobs at a time: H2O for bands
+# 1-314 (mk_h2o_lbl_lw_314_venus), the minor gases for bands 116-314
+# (mk_minor_lbl_lw_314_venus). A job skips a band that is already complete or
+# has no lines and remakes one left incomplete, so rerunning completes an
+# interrupted set.
 # Usage: ./podman_socrates ./run_minor_lbl_lw <jobs at once> [gas ...]
-# Gases default to so2 co ocs h2s hcl hf.
+# Gases default to so2 co ocs h2s hcl hf; h2o is run only when named.
 # Threads per job: VENUS_SW_PROCS, default 8.
 # Exits non-zero if any band failed.
 set -eu
@@ -20,10 +22,15 @@ export VENUS_SW_PROCS=${VENUS_SW_PROCS:-8}
 mkdir -p "$LW_DATA" "$SP_DIR"
 ./mk_sp_lw_314_venus_skel "$SKELFILE_LW" > /dev/null
 
-# Gases go in the order given: SO2 holds over 90 % of the lines, so its long
-# jobs start first and the other gases' short ones fill in at the end.
+# Gases go in the order given, bands from the last down. SO2 holds over 90 %
+# of the minor-gas lines, so by default its long jobs start first and the
+# other gases' short ones fill in at the end.
 for g in $gases; do
-  for b in $(seq 314 -1 116); do echo "./mk_minor_lbl_lw_314_venus $g $b $b"; done
+  if [ "$g" = h2o ] ; then
+    for b in $(seq 314 -1 1); do echo "./mk_h2o_lbl_lw_314_venus $b $b"; done
+  else
+    for b in $(seq 314 -1 116); do echo "./mk_minor_lbl_lw_314_venus $g $b $b"; done
+  fi
 done \
 | xargs -P "$njobs" -I{} sh -c '{} > /dev/null 2>&1; case $? in
     0) echo "done: {}" ;;

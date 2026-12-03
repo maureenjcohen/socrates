@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Builds the per-band H2O line files of a spectral-file skeleton from two
+sources, with HDO and D2O at the Venus D/H ratio.
+
+H2O, H2(18)O and H2(17)O (isotopologues 1-3) come from HITEMP2010, which
+holds the hot lines the deep atmosphere needs. A HITEMP2010 line is kept if
+its intensity is at least 1e-30 cm molecule-1 at 296 K or at 750 K; S(750 K)
+uses each isotopologue's own partition function from parsum.dat and the
+lower-state energy. HITEMP2010's few HDO lines are dropped.
+
+HDO (isotopologues 4-6) and D2O (7) come from HITRAN2020, which holds far
+more deuterated lines than HITEMP2010; all are kept. HITRAN intensities
+include the terrestrial isotopologue abundance, and Ccorr_k reads every
+isotopologue of H2O at the intensity given, so the HDO intensities are
+multiplied by the D/H enhancement factor and the D2O intensities by its
+square. Only the intensity field of these records changes.
+
+Each band's file holds the lines inside the window read_hitran reads for
+that band: the band widened by the line cut-off on each side, then by a
+tenth of that width on each side, plus 1 cm-1. The two sources are merged in
+wavenumber order, which read_hitran relies on.
+
+Usage:
+  split_hitemp_h2o [--prefix <prefix>] [--dh <factor>] <HITEMP2010 H2O
+                   zip directory> <HITRAN2020_H2O.par> <parsum.dat>
+                   <skeleton> <output dir> <first>-<last>:<cut-off, cm-1>
+                   [...]
+The zip directory holds the HITEMP2010 H2O archives 01_<low>-<high>_
+HITEMP2010.zip, one .par file each, which are read in name order. --dh sets
+the D/H enhancement factor (default 120). Writes <output dir>/<prefix>
+<band>.par for each band (prefix h2o_lw by default), and split_summary_
+<prefix>.txt with each band's window and its line counts. The files are
+moved into the output directory only once the pass is complete, and the
+working directory is removed if the pass fails, so a failed run leaves
+nothing behind. The pass stops with an error if either source is out of
+wavenumber order.
+"""
+import glob
+import heapq
+import math
+import os
+import shutil
+import sys
+import time
+import zipfile
+
+C2 = 1.4387769            # second radiation constant, cm K
+S_MIN = 1.0e-30           # intensity floor for HITEMP2010 lines, cm molecule-1
+T_REF, T_HOT = 296.0, 750.0
+DH_DEFAULT = 120.0
+RECORD_LENGTHS = (161, 162)   # 160-character record and LF or CRLF
+# HITEMP2010 isotopologue codes kept, and the parsum.dat column of each.
+HITEMP_CODES = b"123"
+PARSUM_COLS = ["H2O_1", "H2O_2", "H2O_3"]
+# HITRAN2020 isotopologue codes taken, with the power of the D/H factor
+# each is scaled by (number of D atoms).
+HITRAN_POWER = {ord("4"): 1, ord("5"): 1, ord("6"): 1, ord("7"): 2}
+
+
+def read_q_ratios(parsum):
+    """Q(296 K)/Q(750 K) for each kept HITEMP2010 isotopologue, keyed by the
+    integer value of its code byte."""
+    q = {}
+    with open(parsum) as f:
+        cols = f.readline().split()
+        idx = [cols.index(c) for c in PARSUM_COLS]
+        for row in f:
+            x = row.split()
+            t = float(x[0])
+            if t in (T_REF, T_HOT):
+                q[t] = [float(x[i]) for i in idx]
+    if set(q) != {T_REF, T_HOT}:
+        sys.exit(f"{parsum} has no rows at {T_REF} K and {T_HOT} K")
+    return {code: q[T_REF][k] / q[T_HOT][k]
+            for k, code in enumerate(HITEMP_CODES)}
+
+
+def read_bands(skeleton):
+    """Band limits in cm-1, {band: (low, high)}, from block 1 of a spectral file."""
+    bands = {}
+    in_block = False
+    with open(skeleton) as f:
+        for row in f:
+            if row.startswith("*BLOCK"):
+                in_block = row.split(":")[1].split("=")[1].strip() == "1"
+            elif in_block and row.startswith("*END"):
+                break
+            elif in_block:
+                x = row.split()
+                if len(x) == 3 and x[0].isdigit():
+                    wl_short, wl_long = float(x[1]), float(x[2])
+                    bands[int(x[0])] = (0.01 / wl_long, 0.01 / wl_short)
+    if not bands:
+        sys.exit(f"No band limits found in {skeleton}")
+    return bands
+
+
+class Window:
+    def __init__(self, band, nu_low, nu_high, cutoff, tmpdir, prefix):
+        self.band = band
+        self.nu_low, self.nu_high, self.cutoff = nu_low, nu_high, cutoff
+        low, high = nu_low - cutoff, nu_high + cutoff
+        margin = (high - low) / 10.0 + 1.0
+        self.low, self.high = low - margin, high + margin
+        self.name = f"{prefix}{band}.par"
+        self.out = open(os.path.join(tmpdir, self.name), "wb")
+        self.n_hitemp = self.n_hitran = 0
+
+
+def parse_groups(args, bands):
+    groups = []
+    seen = set()
+    for arg in args:
+        span, cutoff = arg.split(":")
+        first, last = (int(b) for b in span.split("-"))
+        if first > last:
+            sys.exit(f"Band span {span} runs backwards")
+        for band in range(first, last + 1):
+            if band not in bands:
+                sys.exit(f"Band {band} is not in the skeleton")
+            if band in seen:
+                sys.exit(f"Band {band} is given twice")
+            seen.add(band)
+            groups.append((band, float(cutoff)))
+    return groups
+
+
+class Counts:
+    def __init__(self):
+        self.read = {"HITEMP2010": 0, "HITRAN2020": 0}
+        self.kept = {"HITEMP2010": 0, "HITRAN2020": 0}
+
+
+def records(name, lines, counts, nu_stop):
+    """(wavenumber, source, record) for each record of one source, in order,
+    up to nu_stop; checks record length and wavenumber order."""
+    nu_prev = -math.inf
+    for line in lines:
+        counts.read[name] += 1
+        if len(line) not in RECORD_LENGTHS:
+            sys.exit(f"{name} record {counts.read[name]} is {len(line)} bytes")
+        nu = float(line[3:15])
+        if nu < nu_prev:
+            sys.exit(f"{name} record {counts.read[name]} is out of wavenumber"
+                     f" order: {nu} after {nu_prev}")
+        nu_prev = nu
+        if nu > nu_stop:
+            return
+        yield nu, name, line
+
+
+def hitemp_lines(zipdir):
+    paths = sorted(glob.glob(os.path.join(zipdir, "01_*_HITEMP2010.zip")))
+    if not paths:
+        sys.exit(f"No 01_*_HITEMP2010.zip files in {zipdir}")
+    for path in paths:
+        with zipfile.ZipFile(path) as z:
+            members = [m for m in z.namelist() if m.endswith(".par")]
+            if len(members) != 1:
+                sys.exit(f"{path} holds {len(members)} .par files, not 1")
+            with z.open(members[0]) as f:
+                yield from f
+
+
+def hitemp_filter(stream, q_ratio, counts):
+    """Keeps HITEMP2010 isotopologues 1-3 above the intensity floor."""
+    hot = 1.0 / T_HOT - 1.0 / T_REF
+    for nu, name, line in stream:
+        if line[0:2] != b" 1":
+            sys.exit(f"HITEMP2010 record with molecule {line[0:2]!r}, not H2O")
+        ratio = q_ratio.get(line[2])
+        if ratio is None:
+            continue
+        s = float(line[15:25])
+        if s < S_MIN:
+            e = max(float(line[45:55]), 0.0)
+            nu_pos = max(nu, 1.0e-6)
+            s_hot = (s * ratio * math.exp(-C2 * e * hot)
+                     * math.expm1(-C2 * nu_pos / T_HOT)
+                     / math.expm1(-C2 * nu_pos / T_REF))
+            if s_hot < S_MIN:
+                continue
+        counts.kept[name] += 1
+        yield nu, name, line
+
+
+def hitran_deuterated(stream, dh, counts):
+    """Takes HITRAN2020 isotopologues 4-7, intensities scaled by dh or dh**2."""
+    for nu, name, line in stream:
+        if line[0:2] != b" 1":
+            sys.exit(f"HITRAN2020 record with molecule {line[0:2]!r}, not H2O")
+        power = HITRAN_POWER.get(line[2])
+        if power is None:
+            continue
+        s = float(line[15:25]) * dh ** power
+        field = f"{s:10.3E}".encode()
+        if len(field) != 10:
+            sys.exit(f"Scaled intensity {s} does not fit the 10-character field")
+        counts.kept[name] += 1
+        yield nu, name, line[:15] + field + line[25:]
+
+
+def main():
+    args = sys.argv[1:]
+    prefix, dh = "h2o_lw", DH_DEFAULT
+    while args[:1] in (["--prefix"], ["--dh"]):
+        if args[0] == "--prefix":
+            prefix = args[1]
+        else:
+            dh = float(args[1])
+        args = args[2:]
+    if len(args) < 6:
+        sys.exit(__doc__)
+    zipdir, hitran, parsum, skeleton, outdir = args[:5]
+    q_ratio = read_q_ratios(parsum)
+    bands = read_bands(skeleton)
+    groups = parse_groups(args[5:], bands)
+
+    os.makedirs(outdir, exist_ok=True)
+    tmpdir = os.path.join(outdir, f".split_tmp.{os.getpid()}")
+    os.makedirs(tmpdir)
+    try:
+        split(zipdir, hitran, parsum, skeleton, outdir, tmpdir, prefix, dh,
+              q_ratio, bands, groups)
+    finally:
+        if os.path.isdir(tmpdir):
+            shutil.rmtree(tmpdir)
+
+
+def split(zipdir, hitran, parsum, skeleton, outdir, tmpdir, prefix, dh,
+          q_ratio, bands, groups):
+    windows = sorted((Window(b, *bands[b], cut, tmpdir, prefix)
+                      for b, cut in groups), key=lambda w: w.low)
+    nu_stop = max(w.high for w in windows)
+    counts = Counts()
+
+    with open(hitran, "rb") as hitran_file:
+        merged = heapq.merge(
+            hitemp_filter(records("HITEMP2010", hitemp_lines(zipdir), counts,
+                                  nu_stop), q_ratio, counts),
+            hitran_deuterated(records("HITRAN2020", hitran_file, counts,
+                                      nu_stop), dh, counts),
+            key=lambda r: r[0])
+        pending, active = 0, []
+        t0 = time.time()
+        next_report = 0.0
+        for nu, name, line in merged:
+            while pending < len(windows) and windows[pending].low <= nu:
+                active.append(windows[pending])
+                pending += 1
+            active = [w for w in active if w.high >= nu]
+            if nu >= next_report:
+                print(f"  {nu:9.2f} cm-1, {counts.read['HITEMP2010']} HITEMP2010"
+                      f" lines read, {time.time() - t0:7.0f} s", flush=True)
+                next_report += 500.0
+            for w in active:
+                if name == "HITEMP2010":
+                    w.n_hitemp += 1
+                else:
+                    w.n_hitran += 1
+                w.out.write(line)
+
+    summary_name = f"split_summary_{prefix}.txt"
+    summary = os.path.join(tmpdir, summary_name)
+    with open(summary, "w") as f:
+        f.write(f"# H2O split: HITEMP2010 from {zipdir}, deuterated lines from"
+                f" {hitran}\n"
+                f"# skeleton {skeleton}; partition functions {parsum}\n"
+                f"# HITEMP2010: isotopologues 1-3 with S >= {S_MIN:g} cm molecule-1"
+                f" at {T_REF:g} or {T_HOT:g} K;"
+                f" {counts.read['HITEMP2010']} read,"
+                f" {counts.kept['HITEMP2010']} kept\n"
+                f"# HITRAN2020: isotopologues 4-6 x {dh:g}, 7 x {dh ** 2:g};"
+                f" {counts.read['HITRAN2020']} read,"
+                f" {counts.kept['HITRAN2020']} kept\n"
+                f"# read up to {nu_stop:.2f} cm-1\n"
+                "# band   band_low  band_high  cutoff    win_low   win_high"
+                "  HITEMP2010  HITRAN2020\n")
+        for w in sorted(windows, key=lambda w: w.band):
+            w.out.close()
+            f.write(f"{w.band:6d} {w.nu_low:10.3f} {w.nu_high:10.3f} {w.cutoff:7.1f}"
+                    f" {w.low:10.3f} {w.high:10.3f} {w.n_hitemp:11d}"
+                    f" {w.n_hitran:11d}\n")
+    for w in windows:
+        os.replace(os.path.join(tmpdir, w.name), os.path.join(outdir, w.name))
+    os.replace(summary, os.path.join(outdir, summary_name))
+    print(f"Done: {len(windows)} band files in {outdir}, {time.time() - t0:.0f} s")
+
+
+if __name__ == "__main__":
+    main()
