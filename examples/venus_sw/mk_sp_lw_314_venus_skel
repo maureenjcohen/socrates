@@ -20,7 +20,7 @@ mkdir -p "$(dirname "${skelfile}")"
 #   H2SO4 (114)
 # 2 CIA: H2O-H2O, CO2-CO2
 # 4 aerosol, the cloud modes: oceanic (3) soot (4), ash (5), sulphuric acid (6)
-prep_spec << EOF > ${skelfile}_log
+prep_spec << EOF > ${skelfile}_log 2>&1
 ${skelfile}
 314
 9
@@ -52,6 +52,13 @@ $(for ((w = 2000; w > 10; w -= 10)); do echo "c $((w - 10)) $w 10"; done)
 n
 -1
 EOF
-
+# prep_spec reports bad input as "*** Error" and may still exit with status
+# 0, so its log is checked as well; a partial skeleton is removed so the next
+# run remakes it.
+if [ $? -ne 0 ] || [ ! -s ${skelfile} ] || grep -q '\*\*\* Error' ${skelfile}_log ; then
+  echo "prep_spec failed, see ${skelfile}_log"
+  rm -f ${skelfile}
+  exit 1
+fi
 fi
 exit 0

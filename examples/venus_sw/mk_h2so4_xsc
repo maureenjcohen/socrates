@@ -19,6 +19,7 @@ import sys
 SYMBOL = "H2SO4"
 NAME = "sulfuric acid"
 PER_LINE = 10
+HEADER_LENGTH = 100
 
 
 def read_table(path):
@@ -30,12 +31,18 @@ def read_table(path):
             a, b = line.split()[:2]
             nu.append(float(a))
             sigma.append(float(b))
+    if len(nu) < 2:
+        sys.exit("the table needs at least two rows")
     step = nu[1] - nu[0]
+    if step <= 0.0:
+        sys.exit("wavenumbers must increase")
     for i in range(1, len(nu)):
         if abs(nu[i] - nu[i - 1] - step) > 1e-6 * step:
             sys.exit(f"grid not uniform at {nu[i]} cm-1")
     if min(sigma) < 0.0:
         sys.exit("negative cross-section in the table")
+    if max(sigma) == 0.0:
+        sys.exit("the cross-section is zero everywhere")
     return nu, sigma, step
 
 
@@ -51,12 +58,19 @@ def data_lines(sigma):
 
 
 def read_back(path):
+    """Header fields at the columns of xsc_header_frmt, and the data."""
     with open(path) as f:
-        head = f.readline()
+        head = f.readline().rstrip("\n")
         values = [float(line[i:i + 10]) for line in f
                   for i in range(0, len(line.rstrip("\n")), 10)]
-    return (head[0:20].strip(), float(head[20:30]), float(head[30:40]),
-            int(head[40:47]), float(head[47:54]), values)
+    if len(head) != HEADER_LENGTH:
+        sys.exit(f"header is {len(head)} characters, not {HEADER_LENGTH}")
+    fields = {"symbol": head[0:20].strip(), "lo": float(head[20:30]),
+              "hi": float(head[30:40]), "npts": int(head[40:47]),
+              "t": float(head[47:54]), "p": float(head[54:60]),
+              "max": float(head[60:70]), "resolution": float(head[70:75]),
+              "name": head[75:90].strip(), "re_no": int(head[97:100])}
+    return fields, values
 
 
 def main():
@@ -70,16 +84,20 @@ def main():
         for line in data_lines(sigma):
             f.write(line + "\n")
 
-    symbol, lo, hi, npts, t, values = read_back(out)
-    if (symbol != SYMBOL or npts != len(nu) or len(values) != npts
-            or abs(lo - nu[0]) > 1e-4 or abs(hi - nu[-1]) > 1e-4):
+    h, values = read_back(out)
+    expected = {"symbol": SYMBOL, "npts": len(nu), "name": NAME, "re_no": 0}
+    if (any(h[k] != v for k, v in expected.items())
+            or abs(h["lo"] - nu[0]) > 1e-4 or abs(h["hi"] - nu[-1]) > 1e-4
+            or abs(h["t"] - temperature) > 0.005 or h["p"] != 0.0
+            or abs(h["resolution"] - step) > 0.005
+            or abs(h["max"] - max(sigma)) > 5e-4 * max(sigma)
+            or len(values) != len(nu)):
         sys.exit("read-back header or point count differs from the table")
-    worst = max(abs(v - s) / max(s, 1e-30) for v, s in zip(values, sigma)
-                if s > 0.0)
+    worst = max(abs(v - s) / s for v, s in zip(values, sigma) if s > 0.0)
     total_in = sum(sigma) * step
     total_out = sum(values) * step
-    print(f"{npts} points, {lo:.1f}-{hi:.1f} cm-1, step {step} cm-1, "
-          f"T {t} K; largest relative change on writing {worst:.1e}; "
+    print(f"{h['npts']} points, {h['lo']:.1f}-{h['hi']:.1f} cm-1, step "
+          f"{step} cm-1, T {h['t']} K; largest relative change on writing {worst:.1e}; "
           f"integral {total_in:.4e} -> {total_out:.4e} cm molecule-1")
 
 

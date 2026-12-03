@@ -60,7 +60,10 @@ H2O_LW_MAP="$SP_DIR/h2o_lw_l_map.nc"
 
 # H2SO4 vapour (gas 114): one HITRAN cross-section record, made by
 # mk_h2so4_xsc and kept outside git, used at every temperature and pressure.
-# H2SO4_LW_BANDS are the bands where its cross-section is non-zero; it is
-# absent from the others.
+# H2SO4_LW_BANDS are the bands where it absorbs: those with a non-zero
+# cross-section at the point Ccorr_k looks up for some wavenumber it samples
+# in the band (interval mid-points; the nearest record point, and nothing
+# outside the record's 500-4000 cm-1). It is absent from the other bands. The
+# list follows the table and is to be recomputed whenever the table changes.
 H2SO4_XSC="${H2SO4_XSC:-${VENUS_SW_WORK}/h2so4/H2SO4_venus.xsc}"
-H2SO4_LW_BANDS="84-90 103 109-111 163-182 186-209 216-238 251-266"
+H2SO4_LW_BANDS="84-90 103 109-111 163-182 186-209 216-238 251-265"

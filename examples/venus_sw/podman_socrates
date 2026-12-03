@@ -17,6 +17,10 @@
 #                     env_lw_314_venus), mounted read-only if it exists
 #   HITEMP_H2O_DIR    per-band H2O files (optional; default in
 #                     env_lw_314_venus), mounted read-only if it exists
+#   H2SO4_XSC, CONT_CO2_CO2_VENUS
+#                     H2SO4 cross-section and CO2-CO2 CIA files (optional;
+#                     defaults in env_lw_314_venus); must lie under
+#                     VENUS_SW_WORK, which is mounted
 #   CONTAINER_ENGINE  podman (default) or docker
 #   LFRIC_DEV_IMAGE   image name (default docker.io/maureenjcohen/lfric_dev:amd64)
 
@@ -60,6 +64,8 @@ exec "$engine" run --rm "${tty[@]}" --hostname lfric_dev --ulimit stack=-1 \
   -e VENUS_UV_ABSORBER="${VENUS_UV_ABSORBER:-haus}" \
   -e HITEMP_CO2_DIR="$hitemp_dir" \
   -e HITEMP_H2O_DIR="$h2o_dir" \
+  -e H2SO4_XSC="${H2SO4_XSC:-}" \
+  -e CONT_CO2_CO2_VENUS="${CONT_CO2_CO2_VENUS:-}" \
   -v "$rad_dir:$rad_dir" -v "$VENUS_SW_WORK:$VENUS_SW_WORK" \
   -v "$LINE_DATA_DIR:$LINE_DATA_DIR:ro" "${extra[@]}" \
   -w "$here" "$image" "${cmd[@]}"
