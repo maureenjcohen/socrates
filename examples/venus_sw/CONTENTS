@@ -130,6 +130,15 @@ mk_co2_lbl_lw_314_venus      CO2 line absorption: bands 1-86 (1.0-2.7 um)
 run_lbl_lw                   the LW CO2 line-by-line files, one band per job:
                              ./podman_socrates ./run_lbl_lw <jobs at once>
                              [first last]
+mk_minor_lbl_lw_314_venus    line absorption of SO2, CO, OCS, H2S, HCl or HF
+                             for bands 116-314, with the line lists, cut-off
+                             and step of the SW drivers (whose -L files serve
+                             bands 1-115); a band with no lines gets a
+                             .nolines marker:
+                             ./mk_minor_lbl_lw_314_venus <gas> [first last]
+run_minor_lbl_lw             the LW minor-gas line-by-line files, one gas and
+                             band per job: ./podman_socrates
+                             ./run_minor_lbl_lw <jobs at once> [gas ...]
 fix_cia_layout               rewrites the blocks of a HITRAN CIA file whose
                              temperature or values Ccorr_k's fixed-column
                              read gets wrong, and checks the result:

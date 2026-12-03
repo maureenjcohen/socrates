@@ -1,0 +1,33 @@
+#!/bin/bash
+# Makes the minor-gas line-by-line absorption files of the LW recipe for
+# bands 116-314, one gas and band per job, several jobs at a time. A job skips
+# a band that is already complete or has no lines and remakes one left
+# incomplete, so rerunning completes an interrupted set.
+# Usage: ./podman_socrates ./run_minor_lbl_lw <jobs at once> [gas ...]
+# Gases default to so2 co ocs h2s hcl hf.
+# Threads per job: VENUS_SW_PROCS, default 8.
+# Exits non-zero if any band failed.
+set -eu
+njobs=$1
+shift
+gases=${*:-so2 co ocs h2s hcl hf}
+if (( njobs < 1 )) ; then
+  echo "Need jobs >= 1"
+  exit 1
+fi
+export VENUS_SW_PROCS=${VENUS_SW_PROCS:-8}
+. ./env_lw_314_venus
+mkdir -p "$LW_DATA" "$SP_DIR"
+./mk_sp_lw_314_venus_skel "$SKELFILE_LW" > /dev/null
+
+# Gases go in the order given: SO2 holds over 90 % of the lines, so its long
+# jobs start first and the other gases' short ones fill in at the end.
+for g in $gases; do
+  for b in $(seq 314 -1 116); do echo "./mk_minor_lbl_lw_314_venus $g $b $b"; done
+done \
+| xargs -P "$njobs" -I{} sh -c '{} > /dev/null 2>&1; case $? in
+    0) echo "done: {}" ;;
+    3) echo "skipped, line file missing or empty: {}" ;;
+    4) echo "no lines: {}" ;;
+    *) echo "FAILED: {}"; exit 1 ;;
+  esac'
