@@ -10,10 +10,13 @@ Starting from the HITRAN 2024 CO2-CO2 file in the layout Ccorr_k reads
     near-transparent strip at the junction between blocks;
   - adds the 3-4 um bands from the empirical model of Tran et al. (2024,
     Icarus 422, 116265), Eq. (2) with the band shapes of Eq. (3), every 50 K
-    from 200 to 800 K (ref 90): the Fermi triad bands at 2670 and
-    2796 cm-1 with the dimer band shape, and the 0111I band at 3014 cm-1
-    with the CIA band shape. Integrated band intensities are those measured
-    at 295 K, scaled with temperature by the Fermi-doublet IBI(T);
+    from 200 to 800 K (ref 90): the three Fermi triad bands at 2548, 2670
+    and 2796 cm-1 with the dimer band shape, and the 0111I band at
+    3014 cm-1 with the CIA band shape. Each band's integrated intensity is
+    its measured room-temperature value, scaled with temperature by the
+    Fermi-doublet IBI(T). The band shapes are interpolated linearly onto a
+    1 cm-1 grid, which also fills offsets missing from the coefficient
+    tables;
   - adds three constant blocks for the near-infrared windows (ref 91), each
     at one temperature, so Ccorr_k applies it at every temperature.
 Every other block is copied unchanged. The output is read back with the
@@ -30,11 +33,20 @@ C2 = 1.4387769                  # cm K
 
 TRAN_REF = 90
 TRAN_TEMPS = [200.0 + 50.0 * i for i in range(13)]
-TRAN_NU = (2264, 3764)          # cm-1, the extent of the widest band shape
-# (centre cm-1, IBI at 295 K in cm-2 amagat-2, band shape file)
-TRAN_BANDS = [(2670.0, 8.15e-5, "CIA_dimer_shape_coeff.dat"),
-              (2796.0, 1.88e-5, "CIA_dimer_shape_coeff.dat"),
-              (3014.0, 2.27e-4, "CIA_shape_coeff.dat")]
+DIMER_SHAPE = "CIA_dimer_shape_coeff.dat"
+# The dimer band shape is fitted to Fermi-doublet measurements below about
+# 350 K, the model is given as usable to 500 K, and above 500 K the fitted
+# width no longer varies smoothly with temperature; the shape is held at its
+# 500 K form there. Band intensities still follow the actual temperature.
+DIMER_T_MAX = 500.0
+# (centre cm-1, IBI in cm-2 amagat-2, temperature of that IBI in K, band
+# shape file). The 2000III band at 2548 cm-1 saturates at the densities of
+# Tran et al.; its IBI is the integral of Baranov et al. (2003) at 297 K
+# over 2510-2597 cm-1. The others are Tran et al.'s values at 295 K.
+TRAN_BANDS = [(2548, 3.32e-5, 297.0, DIMER_SHAPE),
+              (2670, 8.15e-5, 295.0, DIMER_SHAPE),
+              (2796, 1.88e-5, 295.0, DIMER_SHAPE),
+              (3014, 2.27e-4, 295.0, "CIA_shape_coeff.dat")]
 
 WINDOW_REF = 91
 WINDOW_T = 296.0
@@ -75,25 +87,47 @@ def ibi_fermi(t):
 
 
 def read_shape(path):
+    """Rows of (offset from band centre in cm-1, a1, a2, a3, a4), sorted."""
     rows = [[float(x) for x in l.split()] for l in open(path) if l.strip()]
-    return {int(round(r[0])): r[1:] for r in rows}
+    return sorted(rows)
+
+
+def shape_on_grid(rows, t):
+    """Eq. (3) at temperature t, interpolated linearly onto every integer
+    offset between the first and last tabulated offsets."""
+    x = t / 296.0
+    d = [r[0] for r in rows]
+    phi = [math.exp(a1 + a2 * x + a3 * x ** 2 + a4 * x ** 3)
+           for _, a1, a2, a3, a4 in rows]
+    out, j = {}, 0
+    for off in range(math.ceil(d[0]), math.floor(d[-1]) + 1):
+        while d[j + 1] < off:
+            j += 1
+        f = (off - d[j]) / (d[j + 1] - d[j])
+        out[off] = (1.0 - f) * phi[j] + f * phi[j + 1]
+    return out
+
+
+def tran_grid(shapes):
+    """Integer wavenumbers covering every band shape."""
+    lo = min(s0 + math.ceil(shapes[f][0][0]) for s0, _, _, f in TRAN_BANDS)
+    hi = max(s0 + math.floor(shapes[f][-1][0]) for s0, _, _, f in TRAN_BANDS)
+    return range(lo, hi + 1)
 
 
 def tran_k(shapes, t):
-    """Model absorption on the integer grid TRAN_NU, cm5 molecule-2."""
-    x = t / 296.0
-    k = {s: 0.0 for s in range(TRAN_NU[0], TRAN_NU[1] + 1)}
-    for s0, ibi295, fname in TRAN_BANDS:
-        w = {}
-        for d, (a1, a2, a3, a4) in shapes[fname].items():
-            s = s0 + d
-            w[s] = s * (1.0 - math.exp(-C2 * s / t)) * math.exp(
-                a1 + a2 * x + a3 * x ** 2 + a4 * x ** 3)
+    """Model absorption on the integer grid of tran_grid, cm5 molecule-2."""
+    k = {s: 0.0 for s in tran_grid(shapes)}
+    for s0, ibi_ref, t_ref, fname in TRAN_BANDS:
+        t_shape = min(t, DIMER_T_MAX) if fname == DIMER_SHAPE else t
+        phi = shape_on_grid(shapes[fname], t_shape)
+        w = {s0 + off: (s0 + off) * (1.0 - math.exp(-C2 * (s0 + off) / t)) * p
+             for off, p in phi.items()}
         sig = sorted(w)
-        area = sum(0.5 * (w[a] + w[b]) * (b - a) for a, b in zip(sig[:-1], sig[1:]))
-        strength = ibi295 * ibi_fermi(t) / ibi_fermi(295.0)
+        area = sum(0.5 * (w[a] + w[b]) for a, b in zip(sig[:-1], sig[1:]))
+        strength = ibi_ref * ibi_fermi(t) / ibi_fermi(t_ref)
         for s in sig:
-            k[int(s)] += strength * w[s] / area / LOSCHMIDT ** 2
+            k[s] += strength * w[s] / area / LOSCHMIDT ** 2
     return k
 
 
@@ -142,7 +176,7 @@ def main():
     blocks = read_blocks(src)
     kept = [b for b in blocks if not removed(b)]
     gone = [b for b in blocks if removed(b)]
-    shapes = {f: read_shape(f"{coef_dir}/{f}") for f in {b[2] for b in TRAN_BANDS}}
+    shapes = {f: read_shape(f"{coef_dir}/{f}") for f in {b[3] for b in TRAN_BANDS}}
 
     text, written = [], []
     for b in kept:
