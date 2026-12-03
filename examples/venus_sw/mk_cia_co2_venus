@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Builds the Venus CO2-CO2 CIA file from the HITRAN 2024 file.
+
+Starting from the HITRAN 2024 CO2-CO2 file in the layout Ccorr_k reads
+(the output of fix_cia_layout), it:
+  - removes the 2.3 um blocks of Tran et al. (2024) (ref 49, 3995-4500 cm-1),
+    which the empirical 2.3 um window block below already includes;
+  - removes every block in 2510-3250 cm-1 (refs 38, 39 and 49). Their
+    laboratory analyses set the CIA to zero at 2860 cm-1, which leaves a
+    near-transparent strip at the junction between blocks;
+  - adds the 3-4 um bands from the empirical model of Tran et al. (2024,
+    Icarus 422, 116265), Eq. (2) with the band shapes of Eq. (3), every 50 K
+    from 200 to 800 K (ref 90): the Fermi triad bands at 2670 and
+    2796 cm-1 with the dimer band shape, and the 0111I band at 3014 cm-1
+    with the CIA band shape. Integrated band intensities are those measured
+    at 295 K, scaled with temperature by the Fermi-doublet IBI(T);
+  - adds three constant blocks for the near-infrared windows (ref 91), each
+    at one temperature, so Ccorr_k applies it at every temperature.
+Every other block is copied unchanged. The output is read back with the
+fixed-column formats Ccorr_k uses and checked against the values written.
+
+Usage: mk_cia_co2_venus <HITRAN 2024 CO2-CO2 .cia, layout fixed>
+                        <dir of Tran et al. shape coefficient files> <output .cia>
+"""
+import math
+import sys
+
+LOSCHMIDT = 2.6867811e19        # cm-3 per amagat
+C2 = 1.4387769                  # cm K
+
+TRAN_REF = 90
+TRAN_TEMPS = [200.0 + 50.0 * i for i in range(13)]
+TRAN_NU = (2264, 3764)          # cm-1, the extent of the widest band shape
+# (centre cm-1, IBI at 295 K in cm-2 amagat-2, band shape file)
+TRAN_BANDS = [(2670.0, 8.15e-5, "CIA_dimer_shape_coeff.dat"),
+              (2796.0, 1.88e-5, "CIA_dimer_shape_coeff.dat"),
+              (3014.0, 2.27e-4, "CIA_shape_coeff.dat")]
+
+WINDOW_REF = 91
+WINDOW_T = 296.0
+WINDOW_STEP = 10.0
+# (cm-1 range, k in cm-1 amagat-2): Bezard et al. (2011) for 1.0-1.31 um,
+# Pollack et al. (1993) for 1.74 um (less the share supplied by the line
+# wings) and 2.3 um.
+WINDOWS = [(7400.0, 10000.0, 0.7e-9),
+           (5200.0, 6300.0, 6e-9),
+           (3995.0, 4600.0, 2.5e-8)]
+
+T_COLS = slice(47, 54)
+VAL_COLS = slice(11, 21)
+
+
+def read_blocks(path):
+    lines = open(path).readlines()
+    blocks, i = [], 0
+    while i < len(lines):
+        h = lines[i].split()
+        npts = int(h[3])
+        blocks.append(dict(header=lines[i], lo=float(h[1]), hi=float(h[2]),
+                           t=float(h[4]), ref=int(h[-1]),
+                           data=lines[i + 1:i + 1 + npts]))
+        i += npts + 1
+    return blocks
+
+
+def removed(b):
+    tran_23um = b["ref"] == 49 and b["lo"] > 3900.0
+    band_34um = 2500.0 <= b["lo"] < 2900.0
+    return tran_23um or band_34um
+
+
+def ibi_fermi(t):
+    """Fermi-doublet integrated band intensity, Tran et al. (2024)."""
+    return 1e-3 * (3.9136 + 4.73636 * math.exp(-(t - 206.0) / 51.4329))
+
+
+def read_shape(path):
+    rows = [[float(x) for x in l.split()] for l in open(path) if l.strip()]
+    return {int(round(r[0])): r[1:] for r in rows}
+
+
+def tran_k(shapes, t):
+    """Model absorption on the integer grid TRAN_NU, cm5 molecule-2."""
+    x = t / 296.0
+    k = {s: 0.0 for s in range(TRAN_NU[0], TRAN_NU[1] + 1)}
+    for s0, ibi295, fname in TRAN_BANDS:
+        w = {}
+        for d, (a1, a2, a3, a4) in shapes[fname].items():
+            s = s0 + d
+            w[s] = s * (1.0 - math.exp(-C2 * s / t)) * math.exp(
+                a1 + a2 * x + a3 * x ** 2 + a4 * x ** 3)
+        sig = sorted(w)
+        area = sum(0.5 * (w[a] + w[b]) * (b - a) for a, b in zip(sig[:-1], sig[1:]))
+        strength = ibi295 * ibi_fermi(t) / ibi_fermi(295.0)
+        for s in sig:
+            k[int(s)] += strength * w[s] / area / LOSCHMIDT ** 2
+    return k
+
+
+def wavenumber_field(x):
+    """f10.4 field that keeps a leading blank, so the header also splits on
+    whitespace; Ccorr_k reads the explicit decimal point either way."""
+    s = f"{x:10.4f}"
+    return s if s[0] == " " else f"{x:10.3f}"
+
+
+def header(lo, hi, npts, t, kmax, ref):
+    return (f"{'CO2-CO2':>19} {wavenumber_field(lo)}{wavenumber_field(hi)}{npts:7d}"
+            f"{t:7.2f} {kmax:9.3e} -.999    {'':5}{ref:21d}\n")
+
+
+def data_line(nu, val):
+    return f"{nu:10.4f} {val:10.3E}\n"
+
+
+def fortran_real(field):
+    s = field.strip()
+    if "." not in s and "e" not in s.lower():
+        return float(s) / 100.0
+    return float(s)
+
+
+def check(path, written):
+    """Read as Ccorr_k does and compare with the values written."""
+    lines = open(path).readlines()
+    assert len(lines) == len(written), "line count differs"
+    for n, (line, (kind, a, b)) in enumerate(zip(lines, written), start=1):
+        if kind == "h":
+            got = (fortran_real(line[20:30]), fortran_real(line[30:40]),
+                   int(line[40:47]), fortran_real(line[T_COLS]))
+            ok = all(math.isclose(g, w, rel_tol=1e-6) for g, w in zip(got, a))
+        else:
+            got = (fortran_real(line[0:10]), fortran_real(line[VAL_COLS]))
+            ok = (math.isclose(got[0], a, abs_tol=1e-4)
+                  and math.isclose(got[1], max(b, 0.0), rel_tol=1e-3, abs_tol=1e-80))
+        if not ok:
+            sys.exit(f"line {n} reads back as {got}: {line!r}")
+
+
+def main():
+    src, coef_dir, out = sys.argv[1:4]
+    blocks = read_blocks(src)
+    kept = [b for b in blocks if not removed(b)]
+    gone = [b for b in blocks if removed(b)]
+    shapes = {f: read_shape(f"{coef_dir}/{f}") for f in {b[2] for b in TRAN_BANDS}}
+
+    text, written = [], []
+    for b in kept:
+        text.append(b["header"])
+        written.append(("h", (b["lo"], b["hi"], len(b["data"]), b["t"]), None))
+        for l in b["data"]:
+            nu, val = (float(x) for x in l.split())
+            text.append(l)
+            written.append(("d", nu, val))
+    for t in TRAN_TEMPS:
+        k = tran_k(shapes, t)
+        nus = sorted(k)
+        text.append(header(nus[0], nus[-1], len(nus), t, max(k.values()), TRAN_REF))
+        written.append(("h", (nus[0], nus[-1], len(nus), t), None))
+        for nu in nus:
+            line = data_line(nu, k[nu])
+            text.append(line)
+            written.append(("d", nu, float(line.split()[1])))
+    for lo, hi, kc in WINDOWS:
+        val = kc / LOSCHMIDT ** 2
+        n = int(round((hi - lo) / WINDOW_STEP)) + 1
+        text.append(header(lo, hi, n, WINDOW_T, val, WINDOW_REF))
+        written.append(("h", (lo, hi, n, WINDOW_T), None))
+        for i in range(n):
+            line = data_line(lo + i * WINDOW_STEP, val)
+            text.append(line)
+            written.append(("d", lo + i * WINDOW_STEP, float(line.split()[1])))
+
+    with open(out, "w") as f:
+        f.writelines(text)
+    check(out, written)
+    print(f"kept {len(kept)} blocks, removed {len(gone)} "
+          f"({', '.join(sorted({str(b['ref']) for b in gone}))}), "
+          f"added {len(TRAN_TEMPS)} model and {len(WINDOWS)} window blocks; "
+          f"{len(text)} lines read back as written")
+
+
+if __name__ == "__main__":
+    main()
