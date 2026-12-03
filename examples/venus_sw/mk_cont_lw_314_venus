@@ -1,0 +1,73 @@
+#!/bin/bash
+# Continuum k-terms for the 314-band LW file, Planck-weighted, on
+# pt_cont_100_800: CO2-CO2 CIA from CO2-CO2_venus.cia, and the H2O self
+# continuum. The H2O self continuum is fitted on the map of the H2O line
+# k-terms, so it is made only once that map exists. A table already made is
+# kept. Exit status: 1 if a Ccorr_k run failed, else 3 if the H2O self
+# continuum waits for its map, else 0.
+# Usage: ./podman_socrates ./mk_cont_lw_314_venus
+
+echo -n 'Started mk_cont_lw_314_venus: '; date
+
+if [ $RAD_BIN ] ; then
+  echo "Using code compiled in "$RAD_BIN
+else
+  echo "Path to code not set."
+  exit 1
+fi
+
+procs=${VENUS_SW_PROCS:-8}
+. ./env_lw_314_venus
+mkdir -p ${SP_DIR}
+./mk_sp_lw_314_venus_skel ${SKELFILE_LW} > /dev/null
+
+status=0
+
+if [ -s $SP_DIR/co2-co2_lw_c ] ; then
+  echo "CO2-CO2 CIA: $SP_DIR/co2-co2_lw_c exists"
+elif [ ! -s ${CONT_CO2_CO2_VENUS} ] ; then
+  echo "CO2-CO2 CIA: ${CONT_CO2_CO2_VENUS} not found or empty"
+  status=1
+else
+  echo "CO2-CO2 CIA from ${CONT_CO2_CO2_VENUS}"
+  rm -f $SP_DIR/co2-co2_lw_c*
+  Ccorr_k -F ${CONT_PT_FILE_LW} -CIA ${CONT_CO2_CO2_VENUS} \
+    -R 1 314 -i 1.0 -ct 2 2 ${COL_CO2C} -t 5.0e-4 \
+    -k -s ${SKELFILE_LW} +p -lk \
+    -o $SP_DIR/co2-co2_lw_c -m $SP_DIR/co2-co2_lw_cm \
+    -L $SP_DIR/co2-co2_lw_clbl.nc \
+    -np $procs > $SP_DIR/co2-co2_lw_clog 2>&1
+  if [ -s $SP_DIR/co2-co2_lw_c ] ; then
+    echo "CO2-CO2 CIA: done"
+  else
+    echo "CO2-CO2 CIA: FAILED, see $SP_DIR/co2-co2_lw_clog"
+    status=1
+  fi
+fi
+
+if [ -s $SP_DIR/h2o-h2o_lw_c ] ; then
+  echo "H2O self continuum: $SP_DIR/h2o-h2o_lw_c exists"
+elif [ ! -s ${H2O_LW_MAP} ] ; then
+  echo "H2O self continuum: waiting for the H2O line map ${H2O_LW_MAP}"
+  if [ $status -eq 0 ] ; then status=3 ; fi
+else
+  echo "H2O self continuum"
+  rm -f $SP_DIR/h2o-h2o_lw_c*
+  Ccorr_k -F ${CONT_PT_FILE_LW} \
+    -R 1 314 -i 1.0 -ct 1 1 ${COL_H2OC} -t 5.0e-4 \
+    -e ${CONT_H2O_S296} ${CONT_H2O_S260} \
+    -s ${SKELFILE_LW} +p -lk \
+    -o $SP_DIR/h2o-h2o_lw_c -m $SP_DIR/h2o-h2o_lw_cm \
+    -L $SP_DIR/h2o-h2o_lw_clbl.nc \
+    -lw ${H2O_LW_MAP} \
+    -np $procs > $SP_DIR/h2o-h2o_lw_clog 2>&1
+  if [ -s $SP_DIR/h2o-h2o_lw_c ] ; then
+    echo "H2O self continuum: done"
+  else
+    echo "H2O self continuum: FAILED, see $SP_DIR/h2o-h2o_lw_clog"
+    status=1
+  fi
+fi
+
+echo -n 'Finished mk_cont_lw_314_venus: '; date
+exit $status

@@ -44,3 +44,16 @@ CONT_H2O_FRN="${RAD_DATA}/continua/caviar_frn"
 # These are the windows and band gaps, where the deep atmosphere is partly
 # transparent and HITEMP's hot bands matter. The other bands take HITRAN2020.
 CO2_HITEMP_BANDS="91-105 111-113 136-175 226-235 266-314"
+
+# Continua, tabulated on 100-800 K so neither is held at an edge value over
+# Venus temperatures. CO2-CO2_venus.cia is made by mk_cia_co2_venus and kept
+# outside git; it has already been through fix_cia_layout.
+CONT_PT_FILE_LW="${RAD_DATA}/continua/pt_cont_100_800"
+CONT_CO2_CO2_VENUS="${CONT_CO2_CO2_VENUS:-${VENUS_SW_WORK}/cia/CO2-CO2_venus.cia}"
+CONT_H2O_S260="${RAD_DATA}/continua/elsey_shine_s260"
+CONT_H2O_S296="${RAD_DATA}/continua/elsey_shine_s296"
+COL_CO2C="1.0e7"
+COL_H2OC="1.0e+03"
+# Map of the H2O line k-terms, written by the H2O line fit; the self
+# continuum is fitted on it so its k-terms line up with the line k-terms.
+H2O_LW_MAP="$SP_DIR/h2o_lw_l_map.nc"

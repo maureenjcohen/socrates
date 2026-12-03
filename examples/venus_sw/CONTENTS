@@ -158,6 +158,11 @@ fix_cia_layout               rewrites the blocks of a HITRAN CIA file whose
                              temperature or values Ccorr_k's fixed-column
                              read gets wrong, and checks the result:
                              ./fix_cia_layout <in .cia> <out .cia>
+mk_cont_lw_314_venus         continuum k-terms on pt_cont_100_800, Planck
+                             weighted: CO2-CO2 from CO2-CO2_venus.cia
+                             ($VENUS_SW_WORK/cia/ by default), and the H2O
+                             self continuum once the H2O line map exists:
+                             ./podman_socrates ./mk_cont_lw_314_venus
 
 Column runs
 -----------
