@@ -129,8 +129,8 @@ mk_hitemp_h2o_split          runs split_hitemp_h2o for the LW file, on the
                              ./mk_hitemp_h2o_split
 mk_sp_lw_314_venus_skel      skeleton: bands 1-115 are SW bands 136-250
                              (1.0-5.0 um), bands 116-314 are 2000-10 cm-1
-                             in 10 cm-1 steps; 8 gases (H2O, CO2, SO2, CO,
-                             OCS, H2S, HCl, HF), H2O-H2O and CO2-CO2
+                             in 10 cm-1 steps; 9 gases (H2O, CO2, SO2, CO,
+                             OCS, H2S, HCl, HF, H2SO4), H2O-H2O and CO2-CO2
                              continua, the four cloud modes
 mk_co2_lbl_lw_314_venus      CO2 line absorption: bands 1-86 (1.0-2.7 um)
                              Bezard chi renormalised, 250 cm-1 cut-off,
@@ -158,6 +158,14 @@ fix_cia_layout               rewrites the blocks of a HITRAN CIA file whose
                              temperature or values Ccorr_k's fixed-column
                              read gets wrong, and checks the result:
                              ./fix_cia_layout <in .cia> <out .cia>
+mk_h2so4_lbl_lw_314_venus    H2SO4 vapour absorption from its .xsc file
+                             (H2SO4_XSC, Ccorr_k -X), one -L file per band
+                             in H2SO4_LW_BANDS, no fit:
+                             ./podman_socrates ./mk_h2so4_lbl_lw_314_venus
+mk_h2so4_xsc                 H2SO4 vapour cross-section table (wavenumber,
+                             cm2 molecule-1) -> one HITRAN .xsc record for
+                             Ccorr_k -X, used at all T and p:
+                             ./mk_h2so4_xsc <table> <out .xsc> [T]
 mk_cont_lw_314_venus         continuum k-terms on pt_cont_100_800, Planck
                              weighted: CO2-CO2 from CO2-CO2_venus.cia
                              ($VENUS_SW_WORK/cia/ by default), and the H2O

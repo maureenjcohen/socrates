@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Writes the H2SO4 vapour cross-section table as a HITRAN .xsc file.
+
+The input is a two-column table, wavenumber (cm-1) and absorption
+cross-section (cm2 molecule-1), on a uniform grid. The output is one HITRAN
+cross-section record in the fixed-column layout Ccorr_k -X reads
+(def_hitran_record.f90: header "(a20,2f10.4,i7,f7.2,f6.1,1pe10.3,a5,a15,
+4x,a3,i3)", data "(10(1pe10.3))"). Ccorr_k takes the nearest point of the
+record in wavenumber and, with a single record, uses it at every temperature
+and pressure, so the table carries no temperature or pressure dependence. The
+record's temperature is that of the measurement; its pressure field is not
+used in that case and is written as zero. The file is read back with the same
+fixed columns and compared with the table.
+
+Usage: mk_h2so4_xsc <table> <output .xsc> [temperature K, default 423.15]
+"""
+import sys
+
+SYMBOL = "H2SO4"
+NAME = "sulfuric acid"
+PER_LINE = 10
+
+
+def read_table(path):
+    nu, sigma = [], []
+    with open(path) as f:
+        for line in f:
+            if line.lstrip().startswith("#") or not line.strip():
+                continue
+            a, b = line.split()[:2]
+            nu.append(float(a))
+            sigma.append(float(b))
+    step = nu[1] - nu[0]
+    for i in range(1, len(nu)):
+        if abs(nu[i] - nu[i - 1] - step) > 1e-6 * step:
+            sys.exit(f"grid not uniform at {nu[i]} cm-1")
+    if min(sigma) < 0.0:
+        sys.exit("negative cross-section in the table")
+    return nu, sigma, step
+
+
+def header(nu, sigma, step, temperature):
+    return (f"{SYMBOL:>20s}{nu[0]:10.4f}{nu[-1]:10.4f}{len(nu):7d}"
+            f"{temperature:7.2f}{0.0:6.1f}{max(sigma):10.3E}"
+            f"{step:5.2f}{NAME:>15s}{'':4s}{'':3s}{0:3d}")
+
+
+def data_lines(sigma):
+    for i in range(0, len(sigma), PER_LINE):
+        yield "".join(f"{v:10.3E}" for v in sigma[i:i + PER_LINE])
+
+
+def read_back(path):
+    with open(path) as f:
+        head = f.readline()
+        values = [float(line[i:i + 10]) for line in f
+                  for i in range(0, len(line.rstrip("\n")), 10)]
+    return (head[0:20].strip(), float(head[20:30]), float(head[30:40]),
+            int(head[40:47]), float(head[47:54]), values)
+
+
+def main():
+    if len(sys.argv) not in (3, 4):
+        sys.exit(__doc__)
+    table, out = sys.argv[1], sys.argv[2]
+    temperature = float(sys.argv[3]) if len(sys.argv) == 4 else 423.15
+    nu, sigma, step = read_table(table)
+    with open(out, "w") as f:
+        f.write(header(nu, sigma, step, temperature) + "\n")
+        for line in data_lines(sigma):
+            f.write(line + "\n")
+
+    symbol, lo, hi, npts, t, values = read_back(out)
+    if (symbol != SYMBOL or npts != len(nu) or len(values) != npts
+            or abs(lo - nu[0]) > 1e-4 or abs(hi - nu[-1]) > 1e-4):
+        sys.exit("read-back header or point count differs from the table")
+    worst = max(abs(v - s) / max(s, 1e-30) for v, s in zip(values, sigma)
+                if s > 0.0)
+    total_in = sum(sigma) * step
+    total_out = sum(values) * step
+    print(f"{npts} points, {lo:.1f}-{hi:.1f} cm-1, step {step} cm-1, "
+          f"T {t} K; largest relative change on writing {worst:.1e}; "
+          f"integral {total_in:.4e} -> {total_out:.4e} cm molecule-1")
+
+
+if __name__ == "__main__":
+    main()

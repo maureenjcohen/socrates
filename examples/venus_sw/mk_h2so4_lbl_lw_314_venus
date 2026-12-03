@@ -1,0 +1,70 @@
+#!/bin/bash
+# Absorption of H2SO4 vapour (gas 114) from its cross-section file
+# (H2SO4_XSC, Ccorr_k -X), one -L file per band in H2SO4_LW_BANDS, with no
+# k-term fit: the fit is made at assembly from the -L files, as for the line
+# gases.
+#
+# Usage: ./mk_h2so4_lbl_lw_314_venus
+# A band is complete when Ccorr_k has written its .done marker; complete bands
+# are skipped and an incomplete one is made again. A failed band does not stop
+# the others. Exit status: 1 if a Ccorr_k run failed, else 0.
+
+if [ $RAD_BIN ] ; then
+  echo "Using code compiled in "$RAD_BIN
+else
+  echo "Path to code not set."
+  exit 1
+fi
+
+procs=${VENUS_SW_PROCS:-8}
+. ./env_lw_314_venus
+if [[ $VENUS_SW_WORK != /* ]] ; then
+  echo "VENUS_SW_WORK must be an absolute path"
+  exit 1
+fi
+if [ ! -s ${H2SO4_XSC} ] ; then
+  echo "${H2SO4_XSC} not found or empty"
+  exit 1
+fi
+
+mkdir -p ${LW_DATA}
+mkdir -p ${SP_DIR}
+./mk_sp_lw_314_venus_skel ${SKELFILE_LW}
+
+bands=()
+for r in ${H2SO4_LW_BANDS} ; do
+  bands+=($(seq ${r%-*} ${r#*-}))
+done
+
+status=0
+echo "Generating H2SO4 absorption data from ${H2SO4_XSC}"
+for i in "${bands[@]}"
+do
+  lbl=$LW_DATA/h2so4_lbl_lw${i}_${PT_FILE}
+  log=$LW_DATA/h2so4_lbl_lw${i}_log
+  if [ -e ${lbl}.done ] ; then
+    echo "Band ${i}: complete"
+    continue
+  fi
+  rm -f ${lbl}.nc $LW_DATA/h2so4_lbl_lw${i}_lm
+  # Ccorr_k runs in a directory of its own: the lock file that makes input
+  # errors fatal lives in the working directory.
+  rundir=$LW_DATA/run/h2so4${i}
+  mkdir -p ${rundir}
+  ( cd ${rundir} && \
+    Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} -X ${H2SO4_XSC} \
+    -R ${i} ${i} -i 1.0 \
+    -lo 114 \
+    -s ${SKELFILE_LW} -m $LW_DATA/h2so4_lbl_lw${i}_lm \
+    -L ${lbl}.nc \
+    -np $procs \
+    > ${log} 2>&1 )
+  if [ -e ${lbl}.done ] ; then
+    rm -rf ${rundir}
+    echo "Band ${i}: made"
+  else
+    echo "Band ${i}: FAILED, see ${log}"
+    status=1
+  fi
+done
+exit $status

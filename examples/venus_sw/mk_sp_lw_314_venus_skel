@@ -16,13 +16,14 @@ mkdir -p "$(dirname "${skelfile}")"
 #   1-115   1.0-5.0 um, the edges of SW bands 136-250 (mk_sp_sw_280_venus_skel),
 #           so line-by-line files are shared between the two files;
 #   116-314 2000-10 cm-1 in 10 cm-1 bands.
-# 8 gases: H2O (1), CO2 (2), SO2 (9), CO (5), OCS (25), H2S (36), HCl (51), HF (52)
+# 9 gases: H2O (1), CO2 (2), SO2 (9), CO (5), OCS (25), H2S (36), HCl (51), HF (52),
+#   H2SO4 (114)
 # 2 CIA: H2O-H2O, CO2-CO2
 # 4 aerosol, the cloud modes: oceanic (3) soot (4), ash (5), sulphuric acid (6)
 prep_spec << EOF > ${skelfile}_log
 ${skelfile}
 314
-8
+9
 1
 2
 9
@@ -31,6 +32,7 @@ ${skelfile}
 36
 51
 52
+114
 2
 1 1
 2 2
