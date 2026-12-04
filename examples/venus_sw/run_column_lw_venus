@@ -22,6 +22,8 @@
 #   LW_NO_CLOUD     when set to 1, the cloud is left out
 #   LW_NO_CONTINUUM when set to 1, the H2O-H2O and CO2-CO2 continua are left
 #                   out
+#   LW_H2O_SCALE    factor applied to the H2O mixing ratio at every level,
+#                   1 by default
 #   VENUS_ATM       atmosphere file venus_atm_<VENUS_ATM>_so2.raw and its
 #                   cloud profiles (see mk_venus_atm), obs by default
 # Output: VENUS_SW_WORK/column_lw/<tag>/ holds the inputs, the l_run_cdf
@@ -37,6 +39,7 @@ tag=$1
 sp=${2:-$SPECFILE_LW}
 emissivity=${3:-0.8}
 overlap=${LW_GAS_OVERLAP:-4}
+h2o_scale=${LW_H2O_SCALE:-1}
 two_stream=${LW_TWO_STREAM:-12}
 cloud_flag=-a
 continuum_flag=-u
@@ -78,6 +81,30 @@ cd "$run"
 # The SW inputs that the LW calculation does not read are removed, and the
 # SW surface albedo is replaced by the LW one.
 rm -f venus.szen venus.stoa venus.surf
+if [ "$h2o_scale" != 1 ] ; then
+  Ccdf2cdl -o venus_q.cdl venus.q > /dev/null
+  awk -v f="$h2o_scale" '
+    /^ *q *=/ { inq = 1; sub(/^ *q *=/, "") ; printf "%17s", "q = " }
+    inq {
+      line = $0; out = ""
+      while (match(line, /[-+]?[0-9.]+[eE][-+]?[0-9]+/)) {
+        out = out substr(line, 1, RSTART - 1) \
+          sprintf("%.6E", f * substr(line, RSTART, RLENGTH))
+        line = substr(line, RSTART + RLENGTH)
+      }
+      print out line
+      if (index($0, ";")) inq = 0
+      next
+    }
+    { print }' venus_q.cdl > venus_q_scaled.cdl
+  if cmp -s venus_q.cdl venus_q_scaled.cdl ; then
+    echo "No H2O values found to scale in venus.q"
+    exit 1
+  fi
+  rm -f venus.q
+  Ccdl2cdf -o venus.q venus_q_scaled.cdl
+  rm -f venus_q.cdl venus_q_scaled.cdl
+fi
 Cgen_horiz_cdl -o venus_lw.tstar -n tstar -L "Surface temperature" -u "K" \
   -F "$t_surf" -N 0.0 -T 0.0
 Cgen_surf_cdl -o venus_lw.surf -n alb -L "Surface Albedo" -u "None" \
@@ -98,6 +125,7 @@ two_stream $two_stream
 h2so4_vapour $([ "${LW_NO_H2SO4:-0}" = 1 ] && echo no || echo yes)
 cloud $([ -n "$cloud_flag" ] && echo yes || echo no)
 continua $([ -n "$continuum_flag" ] && echo yes || echo no)
+h2o_scale $h2o_scale
 EOF
 Cl_run_cdf -N planet.nml -B venus -s sp -R 1 "$n_band" -I \
   -g "$overlap" $continuum_flag $cloud_flag -C 5 -t "$two_stream" \

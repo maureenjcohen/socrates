@@ -265,8 +265,9 @@ run_column_lw_venus     one LW column with the mk_venus_atm inputs, the
                         temperature and a grey emissivity (0.8 by
                         default), output per band as CDL text in
                         VENUS_SW_WORK/column_lw/<tag>; LW_GAS_OVERLAP,
-                        LW_TWO_STREAM, LW_NO_H2SO4, LW_NO_CLOUD and
-                        LW_NO_CONTINUUM vary the options:
+                        LW_TWO_STREAM, LW_NO_H2SO4, LW_NO_CLOUD,
+                        LW_NO_CONTINUUM, LW_H2O_SCALE and VENUS_ATM vary
+                        the options:
                         ./podman_socrates ./run_column_lw_venus <tag>
                         [file] [emissivity]
 Run: Cl_run_cdf -N planet.nml -B venus -s sp_sw_280_je_venus -R 1 280 -S
