@@ -1,0 +1,39 @@
+#!/bin/bash
+# Major gas of each band of a spectral file, the first gas listed for the
+# band in block 4, with the band limits (cm-1) from block 1 and the number of
+# gases in the band; then the number of bands in which each gas is major.
+# Usage: ./major_gas <spectral file>
+set -eu
+if [ $# -ne 1 ] || [ ! -s "$1" ] ; then
+  echo "Usage: $0 <spectral file>"
+  exit 1
+fi
+awk '
+  /^\*BLOCK/ { blk = $4 + 0; r = 0; aero = 0; next }
+  blk == 0 && /^List of indexing numbers of aerosols/ { aero = 1; next }
+  /^\*END/   { blk = -1; next }
+  blk == 0 && !aero && /^ +[0-9]+ +[0-9]+ +[A-Za-z]/ {
+    name = $3; for (i = 4; i <= NF; i++) name = name " " $i
+    gas[$1] = name; next }
+  blk == 1 && NF == 3 && $1 ~ /^[0-9]+$/ {
+    lo[$1] = 0.01 / $3; hi[$1] = 0.01 / $2; next }
+  blk == 4 && $1 ~ /^[0-9]+$/ {
+    if (r == 0) {
+      band = $1; r = $2; ngas[band] = $2; first = 1
+      if (r == 0) major[band] = 0
+    } else {
+      if (first) { major[band] = $1; first = 0 }
+      r -= NF
+    }
+  }
+  END {
+    printf "%5s %18s %6s  %s\n", "band", "cm-1", "gases", "major gas"
+    for (b = 1; b in ngas; b++) {
+      m = (major[b] > 0) ? gas[major[b]] : "none"
+      printf "%5d %8.1f-%9.1f %6d  %s\n", b, lo[b], hi[b], ngas[b], m
+      count[m]++
+    }
+    print ""
+    print "Bands in which each gas is major:"
+    for (m in count) printf "  %4d  %s\n", count[m], m
+  }' "$1"

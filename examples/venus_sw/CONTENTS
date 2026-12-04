@@ -182,6 +182,9 @@ mk_sp_lw_314_venus           assembles the LW reference file sp_lw_314_venus
                              run_scatter_lw, then sets each band's major
                              gas with tidy_90:
                              ./podman_socrates ./mk_sp_lw_314_venus
+major_gas                    major gas and number of gases of each band of a
+                             spectral file, and a count of bands per major
+                             gas: ./major_gas <spectral file>
 run_k_lw                     mk_k_lw_314_venus for every gas and band, one
                              gas and band per job: ./podman_socrates
                              ./run_k_lw <jobs at once> [gas ...]
