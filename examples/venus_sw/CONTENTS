@@ -218,6 +218,9 @@ mk_venus_atm            venus_atm_obs_so2.raw, the S3 and S4 profiles,
                         so_vpcm_day.so -> venus.<suffix> netCDF inputs
 mk_so_column            SO profile of the column -> so_vpcm_day.so, from
                         so_day_mean_vpcm.txt (Venus PCM day mean)
+mk_h2so4_column         H2SO4 vapour profile of the column ->
+                        h2so4_vpcm_mean.h2so4, from h2so4_mean_vpcm.txt
+                        (Venus PCM global mean)
 mk_s3s4_column          S3 and S4 profiles of the column (Krasnopolsky
                         2013: 11 and 4 ppt below 10 km, 18 and 6 ppt at
                         10-19 km, none above) -> s3_kras13.s3,
@@ -241,6 +244,14 @@ run_column_venus        one column with the mk_venus_atm inputs and any
 run_column_sweep        run_column_venus at mu = 0.05, 0.10, ..., 1.00 and
                         at 45 and 65.6 degrees, for global and zonal means:
                         ./podman_socrates ./run_column_sweep <tag> [file]
+run_column_lw_venus     one LW column with the mk_venus_atm inputs, the
+                        H2SO4 vapour profile, the surface at the air
+                        temperature and a grey emissivity (0.8 by
+                        default), output per band as CDL text in
+                        VENUS_SW_WORK/column_lw/<tag>; LW_GAS_OVERLAP,
+                        LW_TWO_STREAM and LW_NO_H2SO4 vary the options:
+                        ./podman_socrates ./run_column_lw_venus <tag>
+                        [file] [emissivity]
 Run: Cl_run_cdf -N planet.nml -B venus -s sp_sw_280_je_venus -R 1 280 -S
      -r -g 4 -u -C 5 -ch 280 -a
 

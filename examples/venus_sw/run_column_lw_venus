@@ -1,0 +1,96 @@
+#!/bin/bash
+# Runs one longwave column through l_run_cdf on the inputs of mk_venus_atm
+# (the venus_atm_obs_so2.raw atmosphere, the SO, S3 and S4 profiles, the Haus
+# cloud), with the Venus PCM global-mean H2SO4 vapour profile
+# (h2so4_vpcm_mean.h2so4, from mk_h2so4_column), a surface temperature equal
+# to the air temperature at the surface, and a grey surface emissivity.
+# Scattering by the cloud is included in full; fluxes are written per band.
+# Any spectral file can be run on the same inputs, so that runs differ only
+# in the file or in the options below.
+#
+# Usage, inside the container:
+#   ./podman_socrates ./run_column_lw_venus <tag> [spectral file] [emissivity]
+# The spectral file defaults to SPECFILE_LW; its _k file must sit beside it,
+# under VENUS_SW_WORK. Gases and aerosols that the file does not hold are
+# ignored. The emissivity is 0.8 by default.
+# Options, from the environment:
+#   LW_GAS_OVERLAP  gas overlap treatment (Cl_run_cdf -g), 4 by default:
+#                   equivalent extinction with scaling, as LFRic uses
+#   LW_TWO_STREAM   two-stream approximation (Cl_run_cdf -t), 12 by default:
+#                   Elsasser's diffusivity, as LFRic uses
+#   LW_NO_H2SO4     when set to 1, H2SO4 vapour is left out
+# Output: VENUS_SW_WORK/column_lw/<tag>/ holds the inputs, the l_run_cdf
+# log, the output as CDL text (new.<ext>: uflx, dflx, nflx, hrts per band and
+# in total), and the temperatures of the run (new.t, new.tl, new.tstar).
+# Heating rates in new.hrts use the constant heat capacity of planet.nml.
+
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$here"
+. ./env_lw_314_venus
+tag=$1
+sp=${2:-$SPECFILE_LW}
+emissivity=${3:-0.8}
+overlap=${LW_GAS_OVERLAP:-4}
+two_stream=${LW_TWO_STREAM:-12}
+if [ ! -s "$sp" ] || [ ! -s "${sp}_k" ] ; then
+  echo "Spectral file $sp or its _k file not found"
+  exit 1
+fi
+if [ ! -s h2so4_vpcm_mean.h2so4 ] ; then
+  echo "h2so4_vpcm_mean.h2so4 not found: run ./mk_h2so4_column"
+  exit 1
+fi
+n_band=$(awk '/^\*BLOCK: TYPE =    0/{f=1} f && /Number of spectral bands/{print $NF; exit}' "$sp")
+if ! [[ $n_band =~ ^[0-9]+$ ]] ; then
+  echo "Number of bands not found in $sp"
+  exit 1
+fi
+# Surface temperature: the last level temperature of the atmosphere file,
+# whose third profile holds the temperatures on levels.
+t_surf=$(awk '/^\*PROFILE/{n++} n==3 && NF==2 && $1+0 > 0 {t=$2} END{print t}' \
+  venus_atm_obs_so2.raw)
+albedo=$(awk -v e="$emissivity" 'BEGIN{printf "%.4f", 1.0 - e}')
+
+run=$VENUS_SW_WORK/column_lw/$tag
+rm -rf "$run"; mkdir -p "$run"
+./mk_venus_atm > "$run/mk_venus_atm.log" 2>&1
+mv venus.* "$run"/
+cp planet.nml "$run"/
+if [ "${LW_NO_H2SO4:-0}" != 1 ] ; then
+  Ccdl2cdf -o "$run/venus.h2so4" h2so4_vpcm_mean.h2so4
+fi
+cd "$run"
+# The SW inputs that the LW calculation does not read are removed, and the
+# SW surface albedo is replaced by the LW one.
+rm -f venus.szen venus.stoa venus.surf
+Cgen_horiz_cdl -o venus_lw.tstar -n tstar -L "Surface temperature" -u "K" \
+  -F "$t_surf" -N 0.0 -T 0.0
+Cgen_surf_cdl -o venus_lw.surf -n alb -L "Surface Albedo" -u "None" \
+  -b "$albedo" -N 0.0 -T 0.0
+Ccdl2cdf -o venus.tstar venus_lw.tstar
+Ccdl2cdf -o venus.surf venus_lw.surf
+rm -f venus_lw.*
+ln -s "$sp" sp
+ln -s "${sp}_k" sp_k
+cat > run_settings.txt <<EOF
+spectral_file $sp
+bands $n_band
+surface_temperature $t_surf
+surface_emissivity $emissivity
+gas_overlap $overlap
+two_stream $two_stream
+h2so4_vapour $([ "${LW_NO_H2SO4:-0}" = 1 ] && echo no || echo yes)
+EOF
+Cl_run_cdf -N planet.nml -B venus -s sp -R 1 "$n_band" -I \
+  -g "$overlap" -u -a -C 5 -t "$two_stream" -ch "$n_band" \
+  > l_run_cdf.log 2>&1
+if grep -q '\*\*\* Error' l_run_cdf.log ; then
+  echo "l_run_cdf reported an error: see $run/l_run_cdf.log"
+  exit 1
+fi
+for ext in uflx dflx nflx hrts t tl tstar; do
+  if [ ! -s "venus.$ext" ]; then echo "$ext: not written"; continue; fi
+  Ccdf2cdl -o "new.$ext" "venus.$ext" > /dev/null
+done
+echo "Wrote $run"
