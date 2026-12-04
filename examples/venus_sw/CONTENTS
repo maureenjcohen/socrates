@@ -176,6 +176,12 @@ mk_k_lw_314_venus            line k-terms of one gas fitted from its -L
                              files, Planck weighted, one band per run, into
                              $SP_DIR/k_lw/ (H2O also writes per-band maps):
                              ./mk_k_lw_314_venus <gas> [first last]
+mk_sp_lw_314_venus           assembles the LW reference file sp_lw_314_venus
+                             from the k files of run_k_lw and
+                             mk_cont_lw_314_venus and the cloud optics of
+                             run_scatter_lw, then sets each band's major
+                             gas with tidy_90:
+                             ./podman_socrates ./mk_sp_lw_314_venus
 run_k_lw                     mk_k_lw_314_venus for every gas and band, one
                              gas and band per job: ./podman_socrates
                              ./run_k_lw <jobs at once> [gas ...]

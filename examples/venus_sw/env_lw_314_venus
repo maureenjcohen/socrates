@@ -8,6 +8,25 @@ SP_DIR="${VENUS_SW_WORK}/sp"
 # LW bands 1-115 have the edges of SW bands 136-250, so a line-by-line file
 # made for LW band b also serves SW band b+135, and the reverse.
 SKELFILE_LW="$SP_DIR/sp_lw_314_venus_skel"
+SPECFILE_LW="$SP_DIR/sp_lw_314_venus"
+
+# Column amounts (kg m-2) of each gas of the file, and of each continuum
+# (kg2 m-5), in the reference column of the SW file, with its surface
+# pressure (Pa). tidy_90 uses them to make the strongest absorber of each
+# band its major gas. The reference column has no H2SO4 vapour; its value is
+# VPCM's global mean.
+COL_VENUS_H2O="1.2652e+01"
+COL_VENUS_CO2="1.0140e+06"
+COL_VENUS_SO2="1.5544e+02"
+COL_VENUS_CO="2.2993e+00"
+COL_VENUS_OCS="2.7359e+00"
+COL_VENUS_H2S="1.1624e+00"
+COL_VENUS_HCl="3.4610e-01"
+COL_VENUS_HF="6.0165e-04"
+COL_VENUS_H2SO4="7.8e-02"
+COL_VENUS_H2OC="5.6005e-03"
+COL_VENUS_CO2C="3.5494e+07"
+P_SURF_VENUS="9.2057e+06"
 
 GAS_DATA_DIR="${RAD_DATA}/gases"
 PT_FILE="ptVenus"

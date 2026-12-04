@@ -1,0 +1,187 @@
+#!/bin/bash
+# Assembles the 314-band longwave reference file, SPECFILE_LW, from k files
+# and optics that other scripts make. It fits nothing itself.
+#
+# Contents:
+#   bands, gases, continua and aerosol slots of mk_sp_lw_314_venus_skel;
+#   thermal source as a table of the band-integrated Planck function,
+#     100-800 K, 500 points in log T;
+#   line k-terms of H2O, CO2, SO2, CO, OCS, H2S, HCl, HF and H2SO4 vapour,
+#     one file per gas and band from mk_k_lw_314_venus;
+#   the CO2-CO2 continuum (one file) and the H2O self continuum (one file
+#     per band), from mk_cont_lw_314_venus;
+#   the four cloud modes, from the .avg files of run_scatter_lw.
+#
+# The per-band k files of each gas are concatenated here in band order;
+# prep_spec reads each band's block after its own file header. A gas is
+# absent from the bands in which it has no k file: SO2 below band 76,
+# H2SO4 outside H2SO4_LW_BANDS, a minor gas in bands marked .nolines.
+#
+# Usage, inside the container, after run_k_lw, mk_cont_lw_314_venus and
+# run_scatter_lw:
+#   ./podman_socrates ./mk_sp_lw_314_venus
+# Output: SPECFILE_LW and SPECFILE_LW_k, with the prep_spec and tidy_90 logs.
+
+set -eu
+cd "$(dirname "$0")"
+echo -n 'Started mk_sp_lw_314_venus: '; date
+. ./env_lw_314_venus
+
+./mk_sp_lw_314_venus_skel "$SKELFILE_LW" > /dev/null
+
+missing=0
+need () {
+  if [ ! -s "$1" ] ; then
+    echo "Missing $1: make it with $2"
+    missing=1
+  fi
+}
+
+# Bands of each gas, as mk_k_lw_314_venus fits them.
+gas_bands () {
+  case "$1" in
+    h2so4) for r in ${H2SO4_LW_BANDS} ; do seq ${r%-*} ${r#*-} ; done ;;
+    so2)   seq 76 314 ;;
+    *)     seq 1 314 ;;
+  esac
+}
+
+gases="h2o co2 so2 co ocs h2s hcl hf h2so4"
+for g in $gases ; do
+  for i in $(gas_bands $g) ; do
+    if (( i >= 116 )) && [ -e "$LW_DATA/${g}_lbl_lw${i}_${PT_FILE}.nolines" ]
+    then
+      continue
+    fi
+    if [ ! -e "$K_LW_DIR/${g}_lw${i}.done" ] ; then
+      echo "Missing $K_LW_DIR/${g}_lw${i}.done: make it with run_k_lw"
+      missing=1
+    fi
+  done
+done
+need "$SP_DIR/co2-co2_lw_c" mk_cont_lw_314_venus
+for ((i = 1; i <= 314; i++)) ; do
+  if [ ! -e "$K_LW_DIR/h2o-h2o_lw${i}.done" ] ; then
+    echo "Missing $K_LW_DIR/h2o-h2o_lw${i}.done: make it with mk_cont_lw_314_venus"
+    missing=1
+  fi
+done
+for slot in oceanic soot ash sulphuric ; do
+  need "$SP_DIR/cloud_lw/${slot}_lw_314_venus.avg" run_scatter_lw
+done
+if [ $missing -ne 0 ] ; then
+  exit 1
+fi
+
+echo 'Concatenating per-band k files'
+for g in $gases ; do
+  for i in $(gas_bands $g) ; do
+    if [ -e "$K_LW_DIR/${g}_lw${i}.done" ] ; then
+      cat "$K_LW_DIR/${g}_lw${i}_l"
+    fi
+  done > "$K_LW_DIR/${g}_lw_all_l"
+done
+for ((i = 1; i <= 314; i++)) ; do
+  cat "$K_LW_DIR/h2o-h2o_lw${i}_c"
+done > "$K_LW_DIR/h2o-h2o_lw_all_c"
+
+echo 'Constructing spectral file'
+# prep_spec asks before overwriting a file, which the scripted answers
+# below do not allow for.
+rm -f "$SPECFILE_LW" "${SPECFILE_LW}_k"
+prep_spec << EOF > "${SPECFILE_LW}_log" 2>&1
+$SKELFILE_LW
+n
+$SPECFILE_LW
+6
+n
+t
+100 800
+500
+5
+$K_LW_DIR/h2o_lw_all_l
+5
+y
+$K_LW_DIR/co2_lw_all_l
+5
+y
+$K_LW_DIR/so2_lw_all_l
+5
+y
+$K_LW_DIR/co_lw_all_l
+5
+y
+$K_LW_DIR/ocs_lw_all_l
+5
+y
+$K_LW_DIR/h2s_lw_all_l
+5
+y
+$K_LW_DIR/hcl_lw_all_l
+5
+y
+$K_LW_DIR/hf_lw_all_l
+5
+y
+$K_LW_DIR/h2so4_lw_all_l
+19
+$K_LW_DIR/h2o-h2o_lw_all_c
+19
+y
+$SP_DIR/co2-co2_lw_c
+11
+$SP_DIR/cloud_lw/oceanic_lw_314_venus.avg
+11
+y
+$SP_DIR/cloud_lw/soot_lw_314_venus.avg
+11
+y
+$SP_DIR/cloud_lw/ash_lw_314_venus.avg
+11
+y
+$SP_DIR/cloud_lw/sulphuric_lw_314_venus.avg
+-1
+EOF
+
+if [ ! -s "$SPECFILE_LW" ] || [ ! -s "${SPECFILE_LW}_k" ] ; then
+  echo "prep_spec did not write the spectral file: see ${SPECFILE_LW}_log"
+  exit 1
+fi
+if grep -q -i 'error' "${SPECFILE_LW}_log" ; then
+  echo "prep_spec reported errors: see ${SPECFILE_LW}_log"
+  exit 1
+fi
+
+# Major gas of each band. Under equivalent extinction, the solver's
+# default overlap treatment, the first gas listed in a band keeps its
+# k-terms and the others become grey, so the first must be the strongest.
+# tidy_90 puts first the gas that absorbs most down to the level where
+# the band becomes opaque, given the columns of the reference column (in
+# the file's gas order: H2O, CO2, SO2, CO, OCS, H2S, HCl, HF, H2SO4; then
+# the H2O-H2O and CO2-CO2 continua). Continua are not made major.
+echo 'Setting the major gas of each band'
+tidy_90 << EOF > "${SPECFILE_LW}_tidy_log" 2>&1
+$SPECFILE_LW
+o
+6
+$COL_VENUS_H2O
+$COL_VENUS_CO2
+$COL_VENUS_SO2
+$COL_VENUS_CO
+$COL_VENUS_OCS
+$COL_VENUS_H2S
+$COL_VENUS_HCl
+$COL_VENUS_HF
+$COL_VENUS_H2SO4
+$COL_VENUS_H2OC
+$COL_VENUS_CO2C
+$P_SURF_VENUS
+n
+-1
+EOF
+if grep -q -i 'error\|erroneous' "${SPECFILE_LW}_tidy_log" ; then
+  echo "tidy_90 reported errors: see ${SPECFILE_LW}_tidy_log"
+  exit 1
+fi
+echo "Wrote $SPECFILE_LW"
+echo -n 'Finished mk_sp_lw_314_venus: '; date
