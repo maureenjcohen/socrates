@@ -24,6 +24,8 @@
 #   LW_GAS_OVERLAP, LW_TWO_STREAM, LW_NO_H2SO4, LW_NO_CLOUD, LW_NO_CONTINUUM,
 #   LW_H2O_SCALE
 #                     options of run_column_lw_venus (optional)
+#   CO2_LW_CHI        CO2 line shape in LW bands 87-314, ph (default) or tr
+#                     (optional; see env_lw_314_venus)
 #   CLOUD_LW_VARIANT  suffix of a variant of the LW cloud optics, for
 #                     run_scatter_lw and mk_sp_lw_314_venus (optional)
 #   VENUS_ATM         atmosphere of the column runs, venus_atm_<name>_so2.raw
@@ -80,6 +82,7 @@ exec "$engine" run --rm "${tty[@]}" --hostname lfric_dev --ulimit stack=-1 \
   -e LW_NO_CONTINUUM="${LW_NO_CONTINUUM:-}" \
   -e LW_H2O_SCALE="${LW_H2O_SCALE:-}" \
   -e CLOUD_LW_VARIANT="${CLOUD_LW_VARIANT:-}" \
+  -e CO2_LW_CHI="${CO2_LW_CHI:-}" \
   -e VENUS_ATM="${VENUS_ATM:-}" \
   -v "$rad_dir:$rad_dir" -v "$VENUS_SW_WORK:$VENUS_SW_WORK" \
   -v "$LINE_DATA_DIR:$LINE_DATA_DIR:ro" "${extra[@]}" \
