@@ -14,6 +14,7 @@ MODULE line_prof_corr_mod
 !   types of correction factors supported.
 
 USE realtype_rd, ONLY: RealK
+USE hitran_cnst, ONLY: c2
 
 IMPLICIT NONE
 
@@ -25,10 +26,25 @@ IMPLICIT NONE
   INTEGER, PARAMETER :: ip_lpc_co2_bezard2011 = 3
 !   Corrections to CO2 line profiles from Bezard et al. (2011), with each
 !   line renormalised to unit area within the cut-off
+  INTEGER, PARAMETER :: ip_lpc_co2_tran2011_nu2 = 4
+!   Corrections to CO2 line profiles from Tran et al. (2011) for the nu2
+!   band (15 micron), with their asymmetry and radiation factors
+  INTEGER, PARAMETER :: ip_lpc_co2_tran2011_nu3 = 5
+!   As ip_lpc_co2_tran2011_nu2, for the nu3 band (4.3 micron)
+  INTEGER, PARAMETER :: ip_lpc_co2_tran2011_nu1nu3 = 6
+!   As ip_lpc_co2_tran2011_nu2, for the nu1+nu3 band (2.7 micron)
 
 ! Various constants used in line profile correction calculations
   REAL (RealK) :: &
     b_co2(3), b_n2(3)
+
+! Tran et al. (2011, Table 3) chi factor: 1 within tr_edge(1) of the line
+! centre, then exponential decay with rate b_tran(k) between tr_edge(k)
+! and tr_edge(k+1), and b_tran(3) beyond tr_edge(3). Distances in cm-1.
+! b_tran and tr_edge are set for the current temperature and band by
+! set_line_prof_corr_cnst; t_tran is that temperature, unclamped.
+  REAL (RealK) :: &
+    b_tran(3), tr_edge(3), t_tran
 
 ! Bezard et al. (2011, Table 2) chi factor: 1 within bz_edge(1) of the
 ! line centre, bz_amp(k)*EXP(-delta/bz_scale(k)) between bz_edge(k) and
@@ -125,6 +141,23 @@ REAL (RealK) FUNCTION line_prof_corr(nu, nu_line, alpha_lorentz_air &
   CASE (ip_lpc_co2_bezard2011)
     line_prof_corr = bezard_chi(ABS(nu - nu_line)*0.01_RealK)
 
+  CASE (ip_lpc_co2_tran2011_nu2, ip_lpc_co2_tran2011_nu3, &
+        ip_lpc_co2_tran2011_nu1nu3)
+!   Tran et al. (2011) Eq. (13): chi times the asymmetry factor
+!   EXP(c2*(nu - nu_line)/(2T)) times the radiation factor
+!   nu*(1 - EXP(-c2*nu/T)) / (nu_line*(1 - EXP(-c2*nu_line/T))).
+!   Line strengths carry nu_line*(1 - EXP(-c2*nu_line/T)), so the product
+!   stays finite for lines near zero wavenumber. A line at or below zero
+!   wavenumber has no physical meaning and is dropped.
+    IF (nu_line <= 0.0_RealK) THEN
+      line_prof_corr = 0.0_RealK
+    ELSE
+      line_prof_corr = tran_chi(ABS(nu - nu_line)*0.01_RealK) &
+        * EXP(0.5_RealK*c2*(nu - nu_line)/t_tran) &
+        * nu*(1.0_RealK - EXP(-c2*nu/t_tran)) &
+        / (nu_line*(1.0_RealK - EXP(-c2*nu_line/t_tran)))
+    END IF
+
   CASE DEFAULT
     WRITE(*,'(a)') &
       '***Error: Invalid line profile type.'
@@ -218,6 +251,28 @@ PURE REAL (RealK) FUNCTION bezard_chi(delta)
 
 END FUNCTION bezard_chi
 
+! Tran et al. (2011) chi factor at distance delta (cm-1) from line centre,
+! for the band and temperature set by set_line_prof_corr_cnst
+PURE REAL (RealK) FUNCTION tran_chi(delta)
+
+  REAL (RealK), INTENT(IN) :: delta
+!   Distance from line centre in cm-1
+
+  IF (delta < tr_edge(1)) THEN
+    tran_chi = 1.0_RealK
+  ELSE IF (delta < tr_edge(2)) THEN
+    tran_chi = EXP(-b_tran(1)*(delta - tr_edge(1)))
+  ELSE IF (delta < tr_edge(3)) THEN
+    tran_chi = EXP(-b_tran(1)*(tr_edge(2) - tr_edge(1)) &
+                   -b_tran(2)*(delta - tr_edge(2)))
+  ELSE
+    tran_chi = EXP(-b_tran(1)*(tr_edge(2) - tr_edge(1)) &
+                   -b_tran(2)*(tr_edge(3) - tr_edge(2)) &
+                   -b_tran(3)*(delta - tr_edge(3)))
+  END IF
+
+END FUNCTION tran_chi
+
 ! Set constants needed in calculation of line profile corrections
 SUBROUTINE set_line_prof_corr_cnst(t_calc, i_line_prof_corr)
 
@@ -235,7 +290,30 @@ SUBROUTINE set_line_prof_corr_cnst(t_calc, i_line_prof_corr)
     b_n2(1)  = ph1989_b(0.416_RealK,  -0.354_RealK,  0.00386_RealK, t_calc)
     b_n2(2)  = ph1989_b(0.00167_RealK, 0.0421_RealK, 0.00248_RealK, t_calc)
     b_n2(3)  = ph1989_b(0.02_RealK,    0.0_RealK,    0.0_RealK,     t_calc)
-  
+
+! Tran et al. (2011, Table 3): B_k(T) = alpha + beta*EXP(-gamma*T), with
+! T clamped to 190-800 K as for Perrin & Hartmann (1989)
+  CASE (ip_lpc_co2_tran2011_nu2)
+    tr_edge   = [3.0_RealK, 30.0_RealK, 150.0_RealK]
+    b_tran(1) = ph1989_b(0.1034_RealK, 1.962_RealK,  0.0203_RealK, t_calc)
+    b_tran(2) = ph1989_b(0.0145_RealK, 0.0_RealK,    0.0_RealK,    t_calc)
+    b_tran(3) = ph1989_b(0.0099_RealK, 0.0_RealK,    0.0_RealK,    t_calc)
+    t_tran    = t_calc
+
+  CASE (ip_lpc_co2_tran2011_nu3)
+    tr_edge   = [3.0_RealK, 30.0_RealK, 150.0_RealK]
+    b_tran(1) = ph1989_b(0.0727_RealK, -0.3830_RealK, 0.0105_RealK, t_calc)
+    b_tran(2) = ph1989_b(0.0229_RealK,  0.1355_RealK, 0.0109_RealK, t_calc)
+    b_tran(3) = ph1989_b(0.0231_RealK,  0.0_RealK,    0.0_RealK,    t_calc)
+    t_tran    = t_calc
+
+  CASE (ip_lpc_co2_tran2011_nu1nu3)
+    tr_edge   = [3.0_RealK, 150.0_RealK, 300.0_RealK]
+    b_tran(1) = ph1989_b(0.03_RealK,   -0.3507_RealK, 0.01804_RealK, t_calc)
+    b_tran(2) = ph1989_b(0.0156_RealK, 2174.3_RealK,  0.0575_RealK,  t_calc)
+    b_tran(3) = ph1989_b(0.0082_RealK,  0.0_RealK,    0.0_RealK,     t_calc)
+    t_tran    = t_calc
+
   END SELECT
 
 END SUBROUTINE set_line_prof_corr_cnst
