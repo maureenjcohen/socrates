@@ -69,9 +69,10 @@ CONT_H2O_S260="${RAD_DATA}/continua/elsey_shine_s260"
 CONT_H2O_S296="${RAD_DATA}/continua/elsey_shine_s296"
 COL_CO2C="1.0e7"
 COL_H2OC="1.0e+03"
-# Map of the H2O line k-terms, written by the H2O line fit; the self
-# continuum is fitted on it so its k-terms line up with the line k-terms.
-H2O_LW_MAP="$SP_DIR/h2o_lw_l_map.nc"
+# Per-band line and H2O self-continuum k-terms. The H2O line fit of band b
+# writes its k-term map, h2o_lw<b>_l_map.nc, here; the self continuum of
+# band b is fitted on that map so its k-terms line up with the line k-terms.
+K_LW_DIR="$SP_DIR/k_lw"
 
 # H2SO4 vapour (gas 114): one HITRAN cross-section record, made by
 # mk_h2so4_xsc and kept outside git, used at every temperature and pressure.

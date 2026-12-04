@@ -169,7 +169,8 @@ mk_h2so4_xsc                 H2SO4 vapour cross-section table (wavenumber,
 mk_cont_lw_314_venus         continuum k-terms on pt_cont_100_800, Planck
                              weighted: CO2-CO2 from CO2-CO2_venus.cia
                              ($VENUS_SW_WORK/cia/ by default), and the H2O
-                             self continuum once the H2O line map exists:
+                             self continuum per band, in $SP_DIR/k_lw/, for
+                             each band whose H2O line fit has ended:
                              ./podman_socrates ./mk_cont_lw_314_venus
 mk_k_lw_314_venus            line k-terms of one gas fitted from its -L
                              files, Planck weighted, one band per run, into

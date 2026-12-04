@@ -41,7 +41,7 @@ if [[ $VENUS_SW_WORK != /* ]] ; then
   exit 1
 fi
 SW_DATA="${VENUS_SW_WORK}/lbl"
-K_DIR="$SP_DIR/k_lw"
+K_DIR="$K_LW_DIR"
 
 gas=$1
 case "$gas" in
