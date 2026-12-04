@@ -11,6 +11,8 @@
 # The spectral file defaults to SPECFILE_VENUS; its _k file must sit beside
 # it, under VENUS_SW_WORK. Gases and aerosols that the file does not hold
 # are ignored. The solar zenith angle is in degrees, 51 by default.
+# VENUS_ATM in the environment selects another atmosphere file,
+# venus_atm_<VENUS_ATM>_so2.raw, and its cloud profiles (see mk_venus_atm).
 # Output: VENUS_SW_WORK/column/<tag>/ holds the inputs, the l_run_cdf log,
 # the output as CDL text (new.<ext>), and the temperatures and zenith angle
 # of the run as CDL text (new.t, new.tl, new.szen). Compare runs with

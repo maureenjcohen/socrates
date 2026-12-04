@@ -22,6 +22,8 @@
 #   LW_NO_CLOUD     when set to 1, the cloud is left out
 #   LW_NO_CONTINUUM when set to 1, the H2O-H2O and CO2-CO2 continua are left
 #                   out
+#   VENUS_ATM       atmosphere file venus_atm_<VENUS_ATM>_so2.raw and its
+#                   cloud profiles (see mk_venus_atm), obs by default
 # Output: VENUS_SW_WORK/column_lw/<tag>/ holds the inputs, the l_run_cdf
 # log, the output as CDL text (new.<ext>: uflx, dflx, nflx, hrts per band and
 # in total), and the temperatures of the run (new.t, new.tl, new.tstar).
@@ -55,8 +57,13 @@ if ! [[ $n_band =~ ^[0-9]+$ ]] ; then
 fi
 # Surface temperature: the last level temperature of the atmosphere file,
 # whose third profile holds the temperatures on levels.
+atm_file=venus_atm_${VENUS_ATM:-obs}_so2.raw
+if [ ! -s "$atm_file" ] ; then
+  echo "$atm_file not found"
+  exit 1
+fi
 t_surf=$(awk '/^\*PROFILE/{n++} n==3 && NF==2 && $1+0 > 0 {t=$2} END{print t}' \
-  venus_atm_obs_so2.raw)
+  "$atm_file")
 albedo=$(awk -v e="$emissivity" 'BEGIN{printf "%.4f", 1.0 - e}')
 
 run=$VENUS_SW_WORK/column_lw/$tag
@@ -82,6 +89,7 @@ ln -s "$sp" sp
 ln -s "${sp}_k" sp_k
 cat > run_settings.txt <<EOF
 spectral_file $sp
+atmosphere $atm_file
 bands $n_band
 surface_temperature $t_surf
 surface_emissivity $emissivity

@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Writes venus_atm_vira_so2.raw: venus_atm_obs_so2.raw with its layer and
+level temperatures replaced by the VIRA low-latitude model
+(vira_seiff1985_low_lat.txt) wherever VIRA reaches, i.e. at pressures at or
+above its 100 km value. Pressures and gas mixing ratios are unchanged;
+above 100 km the temperatures of the original file are kept.
+
+VIRA's temperature is interpolated linearly in ln p. Prints the largest
+temperature change and the step between VIRA and the kept temperatures at
+the 100 km join.
+
+Usage: mk_vira_atm
+Runs on the host; needs only the Python 3 standard library.
+"""
+import math
+import os
+import re
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SOURCE = os.path.join(HERE, 'venus_atm_obs_so2.raw')
+VIRA = os.path.join(HERE, 'vira_seiff1985_low_lat.txt')
+OUT = os.path.join(HERE, 'venus_atm_vira_so2.raw')
+
+
+def read_vira():
+    """(ln p in Pa, T) in increasing ln p."""
+    rows = []
+    with open(VIRA) as f:
+        for line in f:
+            if line.startswith('#') or not line.strip():
+                continue
+            _, t, p_bar = (float(v) for v in line.split())
+            rows.append((math.log(p_bar * 1.0e5), t))
+    rows.sort()
+    return [r[0] for r in rows], [r[1] for r in rows]
+
+
+def interp(x, xs, ys):
+    for i in range(len(xs) - 1):
+        if xs[i] <= x <= xs[i + 1]:
+            f = (x - xs[i]) / (xs[i + 1] - xs[i])
+            return ys[i] + f * (ys[i + 1] - ys[i])
+    raise ValueError(x)
+
+
+def main():
+    lnp, temp = read_vira()
+    out = []
+    block = 0
+    head = None
+    worst = 0.0
+    kept = []
+    with open(SOURCE) as f:
+        for line in f:
+            s = line.split()
+            if s and s[0] == '*PROFILE':
+                block += 1
+                head = None
+            elif s and s[0] == '*END':
+                head = None
+            elif s and head is None and block:
+                head = s
+            elif s and head[1].startswith(('TEMP', 'TLEV')):
+                p, t_old = float(s[0]), float(s[1])
+                x = math.log(p)
+                if x >= lnp[0]:
+                    t_new = interp(min(x, lnp[-1]), lnp, temp)
+                    if abs(t_new - t_old) > abs(worst):
+                        worst = t_new - t_old
+                    line = re.sub(r'^(\s*\S+\s+)\S+',
+                                  lambda m: m.group(1) + '%.9E' % t_new,
+                                  line, count=1)
+                elif head[1].startswith('TEMP'):
+                    kept.append((p, t_old))
+            out.append(line)
+    with open(OUT, 'w') as f:
+        f.writelines(out)
+    p_kept, t_kept = max(kept)
+    print('wrote %s; largest change %+.1f K; at the join VIRA %.1f K '
+          '(%.3g Pa), nearest kept layer above it %.1f K (%.3g Pa)'
+          % (os.path.basename(OUT), worst, temp[0], math.exp(lnp[0]),
+             t_kept, p_kept))
+
+
+if __name__ == '__main__':
+    main()

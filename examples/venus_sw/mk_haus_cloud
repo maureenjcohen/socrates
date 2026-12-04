@@ -9,7 +9,10 @@ exponential tails of scale height H_up above and H_lo below. In addition:
   - mode 2 takes the 0-45 deg latitude values of z_b and H_up.
 
 Height of each layer comes from hydrostatic balance on the temperatures of
-venus_atm_obs_so2.raw, so it is consistent with the column the model runs.
+the column's atmosphere file, venus_atm_<VENUS_ATM>_so2.raw (VENUS_ATM is obs
+when unset), so it is consistent with the column the model runs. For an
+atmosphere other than obs, every output name carries the suffix _<VENUS_ATM>
+before its extension (haus_mode1_vira.soot, ...).
 Each layer takes the mean number density over its thickness, which keeps
 the column amount of the sharp-edged modes.
 
@@ -37,7 +40,8 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ATM_FILE = os.path.join(HERE, 'venus_atm_obs_so2.raw')
+ATM_NAME = os.environ.get('VENUS_ATM') or 'obs'
+ATM_FILE = os.path.join(HERE, 'venus_atm_%s_so2.raw' % ATM_NAME)
 # Existing profile file supplying the pressure grid and header layout.
 TEMPLATE = os.path.join(HERE, 'venus_mode2.sulph')
 
@@ -219,6 +223,14 @@ def ext_at_1um(spfile, species):
     return sum(ext) / len(ext)
 
 
+def variant(fname):
+    """Output name for the atmosphere in use."""
+    if ATM_NAME == 'obs':
+        return fname
+    stem, ext = os.path.splitext(fname)
+    return '%s_%s%s' % (stem, ATM_NAME, ext)
+
+
 def main():
     p_lay, t_lay, p_lev, _ = read_atm(ATM_FILE)
     plev = template_plev(TEMPLATE)
@@ -239,6 +251,7 @@ def main():
         q = [layer_mean(z_lev[i], z_lev[i + 1], mode) * 1.0e6
              * vol * RHO_CONV / rho_air[i] for i in range(len(z))]
         q = [qk if qk >= Q_MIN else 0.0 for qk in q]
+        fname = variant(fname)
         write_cdl(os.path.join(HERE, fname), TEMPLATE, var, title, q)
         kmax = max(range(len(q)), key=lambda k: q[k])
         line = ('mode %-2s -> %-19s max q %.3e at %.1f km'
@@ -260,6 +273,7 @@ def main():
                 scale = PH_MODE1_TAU_063 / tau if z_max == math.inf else 1.0
                 qp = [qk * scale for qk in qp]
                 qp = [qk if qk >= Q_MIN else 0.0 for qk in qp]
+                fname_p = variant(fname_p)
                 write_cdl(os.path.join(HERE, fname_p), TEMPLATE, var_p,
                           title_p, qp)
                 print('  mode 1 part -> %-21s %.1f%% of the Haus mode 1 '

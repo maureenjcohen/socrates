@@ -3,7 +3,13 @@ echo "start"
 
 . ./env_sw_280_venus
 
-ATM_FILE="venus_atm_obs_so2.raw"
+# Atmosphere: venus_atm_<VENUS_ATM>_so2.raw, obs when VENUS_ATM is unset.
+# Other atmospheres use the cloud profiles mk_haus_cloud makes for them,
+# whose names carry the suffix _<VENUS_ATM>.
+atm=${VENUS_ATM:-obs}
+ATM_FILE="venus_atm_${atm}_so2.raw"
+cs=""
+[ "$atm" != obs ] && cs="_$atm"
 
 
 #echo "Using absorber: $ABSORBER"
@@ -43,22 +49,22 @@ Ccdl2cdf -o venus.s4 s4_kras13.s4
 # Mode 1 and the UV absorber, as VENUS_UV_ABSORBER selects (env_sw_280_venus).
 case "$VENUS_UV_ABSORBER" in
   crisp)
-    Ccdl2cdf -o venus.soot haus_mode1.soot
+    Ccdl2cdf -o venus.soot haus_mode1${cs}.soot
     Ccdl2cdf -o venus.wtsol crisp_uv_absorber.wtsol ;;
   ph)
-    Ccdl2cdf -o venus.soot ph_mode1_lower.soot
-    Ccdl2cdf -o venus.wtsol ph_mode1_upper.wtsol ;;
+    Ccdl2cdf -o venus.soot ph_mode1_lower${cs}.soot
+    Ccdl2cdf -o venus.wtsol ph_mode1_upper${cs}.wtsol ;;
   haus)
-    Ccdl2cdf -o venus.soot haus_mode1.soot
+    Ccdl2cdf -o venus.soot haus_mode1${cs}.soot
     Ccdl2cdf -o venus.wtsol haus_uv_absorber.wtsol ;;
 esac
-Ccdl2cdf -o venus.sulph haus_mode2.sulph
-Ccdl2cdf -o venus.ocn haus_modep.oceanic
+Ccdl2cdf -o venus.sulph haus_mode2${cs}.sulph
+Ccdl2cdf -o venus.ocn haus_modep${cs}.oceanic
 #Ccdl2cdf -o venus.wtsol $ABSORBER.mxr
 #Ccdl2cdf -o venus.wtsol haus1_mxr
 #Ccl2cdf -o venus.wtsol haus2_mxr
 #Ccdl2cdf -o venus.dust venus_mode0.dust
-Ccdl2cdf -o venus.ash haus_mode3.ash
+Ccdl2cdf -o venus.ash haus_mode3${cs}.ash
 Ccdl2cdf -o venus.hdo venus_2.hdo
 Ccdl2cdf -o venus.hcl venus_1.hcl
 Ccdl2cdf -o venus.hf venus_2.hf
