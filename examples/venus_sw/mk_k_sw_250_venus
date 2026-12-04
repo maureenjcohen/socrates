@@ -15,7 +15,9 @@
 #        mk_so2_lbl_sw_280_je_venus
 #   co, hcl, hf (104-250), ocs (104-248), h2s (123-250)
 #        from the -L files of mk_<gas>_lbl_sw_280_je_venus
-# A band marked .nolines by mk_lbl_sw_250_venus is left out.
+# A band marked .nolines by mk_lbl_sw_250_venus is left out, and one of its
+# bands without a .done marker is skipped, since its -L file may still be
+# being written; rerunning fits it once it is complete.
 #
 # Output in $K_SW_DIR: <gas>_sw<band>_l (k-terms for prep_spec),
 # <gas>_sw<band>_lm (monitor), <gas>_sw<band>_log, and a <gas>_sw<band>.done
@@ -67,7 +69,20 @@ if (( first > last )) ; then
   exit 5
 fi
 
-# -L file of band $1 (or "nolines"), and the options it needs.
+# State of a -L file of mk_lbl_sw_250_venus, named by $lbl without suffix:
+# "nolines" if the band has no lines, "pending" until its .done marker
+# exists (the file may still be being written), else the file itself.
+sw_lbl_state () {
+  if [ -e ${lbl}.nolines ] ; then
+    lbl=nolines
+  elif [ ! -e ${lbl}.done ] ; then
+    lbl=pending
+  else
+    lbl=${lbl}.nc
+  fi
+}
+
+# -L file of band $1 (or "nolines" or "pending"), and the options it needs.
 lbl_file () {
   local i=$1 lw=$(( $1 - 135 ))
   extra=""
@@ -77,7 +92,7 @@ lbl_file () {
         lbl=$SW_DATA/co2_sblbl_s${i}_${PT_FILE}_gf0.9-1.0.nc ; extra="-lp 2"
       elif (( i <= 135 )) ; then
         lbl=$SW_DATA/co2_lbl_sw${i}_${PT_FILE}_bz250 ; extra="-lp 3"
-        if [ -e ${lbl}.nolines ] ; then lbl=nolines ; else lbl=${lbl}.nc ; fi
+        sw_lbl_state
       elif (( lw <= 86 )) ; then
         lbl=$LW_DATA/co2_lbl_lw${lw}_${PT_FILE}_bz250.nc ; extra="-lp 3"
       else
@@ -87,7 +102,7 @@ lbl_file () {
     h2o)
       if (( i <= 135 )) ; then
         lbl=$SW_DATA/h2o_lbl_sw${i}_${PT_FILE}
-        if [ -e ${lbl}.nolines ] ; then lbl=nolines ; else lbl=${lbl}.nc ; fi
+        sw_lbl_state
       else
         lbl=$LW_DATA/h2o_lbl_lw${lw}_${PT_FILE}.nc
       fi
@@ -115,6 +130,11 @@ do
   lbl_file ${i}
   if [ "$lbl" = nolines ] ; then
     echo "Band ${i}: no lines"
+    continue
+  fi
+  if [ "$lbl" = pending ] ; then
+    echo "Band ${i}: skipped, line-by-line file not finished"
+    status=3
     continue
   fi
   if [ ! -s ${lbl} ] ; then
