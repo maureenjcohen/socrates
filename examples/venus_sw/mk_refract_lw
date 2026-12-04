@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Writes the refractive indices of the cloud modes for the LW cloud optics,
+over the LW file's range (1-1000 um) and beyond.
+
+refract_sulphuric_75_lw     modes 1 and 2 (75 % H2SO4)
+refract_sulphuric_95p6_lw   modes 2' and 3 (95.6 % H2SO4)
+
+Sources, by wavelength:
+  up to 25 um    Palmer & Williams (1975), 300 K, at 75 and 95.6 %: every
+                 point of their table (HITRAN-RI palmer_williams_h2so4.dat).
+  25-86.4 um     Lund Myhre et al. (2003), 298 K, digitised from their
+                 figures: n from Fig. 13 (76.4 %), k from Fig. 16 (72 %),
+                 interpolated linearly in wavenumber onto the n points. No
+                 table reaches beyond 25 um, and these are the only far-
+                 infrared data for strong acid, so both files use them.
+  beyond 86.4 um n = 1, k = 0: the particles neither absorb nor scatter.
+                 No n is measured there; Mie theory gives zero extinction
+                 for a refractive index of 1 + 0i.
+
+Temperature dependence is neglected. Cscatter -l interpolates linearly
+between these points, so the step to n = 1, k = 0 is placed 0.01 % beyond
+the last far-infrared point.
+
+Usage: mk_refract_lw <palmer_williams_h2so4.dat> <fig13 n table>
+                     <fig16 k table>
+  The figure tables are the outputs of digitise_myhre2003_fig13.py and
+  digitise_myhre2003_fig16.py: wavenumber (cm-1) then n or k in the first
+  two columns, '#' header lines.
+Runs on the host; needs only the Python 3 standard library.
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = {'75': os.path.join(HERE, 'refract_sulphuric_75_lw'),
+       '95.6': os.path.join(HERE, 'refract_sulphuric_95p6_lw')}
+# Columns of the Palmer & Williams table: cm-1, um, then 25, 38, 50, 75,
+# 84.5 and 95.6 %.
+PW_COLUMN = {'75': 5, '95.6': 7}
+PW_ROWS = 227                       # rows in each of the n and k blocks
+NU_JOIN = 400.0                     # cm-1 (25 um): Palmer & Williams above
+INERT_STEP = 1.0001                 # factor in wavelength to the inert point
+INERT_END = (1.0e-3, 1.0e-1)        # m; n = 1, k = 0 out to here
+
+
+def read_pw(path):
+    """Rows (cm-1, ...) of the real and imaginary blocks."""
+    rows = []
+    with open(path) as f:
+        for line in f:
+            fields = line.split()
+            if len(fields) != 8:
+                continue
+            try:
+                rows.append([float(v) for v in fields])
+            except ValueError:
+                continue
+    if len(rows) != 2 * PW_ROWS:
+        raise SystemExit('%s: %d data rows, expected %d'
+                         % (path, len(rows), 2 * PW_ROWS))
+    real, imag = rows[:PW_ROWS], rows[PW_ROWS:]
+    if [r[0] for r in real] != [r[0] for r in imag]:
+        raise SystemExit('%s: n and k wavenumbers differ' % path)
+    return real, imag
+
+
+def read_figure(path):
+    """Wavenumber and value columns, in increasing wavenumber."""
+    rows = []
+    with open(path) as f:
+        for line in f:
+            if line.startswith('#') or not line.strip():
+                continue
+            fields = line.split()
+            rows.append((float(fields[0]), float(fields[1])))
+    rows.sort()
+    return [r[0] for r in rows], [r[1] for r in rows]
+
+
+def interp(x, xs, ys):
+    for i in range(len(xs) - 1):
+        if xs[i] <= x <= xs[i + 1]:
+            f = (x - xs[i]) / (xs[i + 1] - xs[i])
+            return ys[i] + f * (ys[i + 1] - ys[i])
+    raise ValueError('%g outside %g-%g' % (x, xs[0], xs[-1]))
+
+
+def far_ir(fig13, fig16):
+    """(wavelength m, n, k) over 25-86.4 um, in increasing wavelength."""
+    nu_n, n = read_figure(fig13)
+    nu_k, k = read_figure(fig16)
+    rows = []
+    for nu, value in zip(nu_n, n):
+        if nu < NU_JOIN:
+            rows.append((1.0e-2 / nu, value, interp(nu, nu_k, k)))
+    if not rows:
+        raise SystemExit('%s: no points below %g cm-1' % (fig13, NU_JOIN))
+    rows.sort()
+    if any(r[2] < 0.0 for r in rows):
+        raise SystemExit('negative k in the far-infrared data')
+    return rows
+
+
+def main():
+    if len(sys.argv) != 4:
+        raise SystemExit(__doc__)
+    real, imag = read_pw(sys.argv[1])
+    fir = far_ir(sys.argv[2], sys.argv[3])
+    last = fir[-1][0]
+    inert = [(last * INERT_STEP, 1.0, 0.0)] + [(w, 1.0, 0.0)
+                                                for w in INERT_END]
+    for conc, path in OUT.items():
+        col = PW_COLUMN[conc]
+        pw = sorted((1.0e-2 / r[0], r[col], i[col])
+                    for r, i in zip(real, imag) if r[0] >= NU_JOIN)
+        rows = pw + fir + inert
+        with open(path, 'w') as f:
+            f.write('Refractive Index of %s %% Sulphuric Acid Droplets, LW: '
+                    'Palmer & Williams (1975) to 25 um, Myhre et al. (2003) '
+                    'figures to %.1f um, inert beyond\n'
+                    '     Wavelength (m)  Real Part       Imaginary Part\n'
+                    '*BEGIN_DATA\n' % (conc, last * 1e6))
+            for w, n, k in rows:
+                f.write('     %.5e     %.5e     %.5e\n' % (w, n, k))
+            f.write('*END\n')
+        print('%s: %d points; at 25 um Palmer & Williams n, k = %.3f, %.3f, '
+              'Myhre n, k = %.3f, %.3f'
+              % (os.path.basename(path), len(rows), pw[-1][1], pw[-1][2],
+                 fir[0][1], fir[0][2]))
+    print('far infrared: %d points, %.2f-%.2f um; inert beyond %.2f um'
+          % (len(fir), fir[0][0] * 1e6, last * 1e6, last * 1e6))
+
+
+if __name__ == '__main__':
+    main()

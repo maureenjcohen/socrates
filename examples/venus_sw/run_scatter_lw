@@ -1,0 +1,76 @@
+#!/bin/bash
+# Cloud optics for the 314-band LW file: single-scattering properties of the
+# four Venus cloud modes by Mie theory, then averaged over each band.
+# The modes and their log-normal size distributions are those of the SW
+# file (run_scatter), in the same aerosol slots:
+#   soot      mode 1    r_g 0.30 um, sigma_g 1.56   75% acid
+#   sulphuric mode 2    r_g 1.00 um, sigma_g 1.29   75% acid
+#   oceanic   mode 2'   r_g 1.40 um, sigma_g 1.23   95.6% acid
+#   ash       mode 3    r_g 3.65 um, sigma_g 1.28   95.6% acid
+# Refractive indices are refract_sulphuric_75_lw and _95p6_lw (mk_refract_lw);
+# beyond their last far-infrared point the particles neither absorb nor
+# scatter. Mie properties are computed at the wavelengths of wl_lw_314_venus
+# (mk_wl_lw_314_venus).
+# Band averages use thin weighting (-w) by the Planck function at the
+# temperature given (K), and keep one phase-function moment (-P 1).
+# Output, in $SP_DIR/cloud_lw/: <slot>_lw.mon (Mie properties), and
+# <slot>_lw_314_venus.avg (band averages) for prep_spec. Existing files are
+# replaced. Needs the build in which Cscatter_average sizes its band arrays
+# from the spectral file, since the skeleton has more than 301 bands.
+# Usage: ./podman_socrates ./run_scatter_lw <Planck weighting temperature>
+
+set -eu
+if [ $# -ne 1 ] || ! [[ $1 =~ ^[0-9]+([.][0-9]+)?$ ]] ; then
+  echo "Usage: $0 <Planck weighting temperature (K)>"
+  exit 1
+fi
+t_weight=$1
+
+echo -n 'Started run_scatter_lw: '; date
+. ./env_lw_314_venus
+out=$SP_DIR/cloud_lw
+mkdir -p $out
+./mk_sp_lw_314_venus_skel ${SKELFILE_LW} > /dev/null
+
+for f in wl_lw_314_venus refract_sulphuric_75_lw refract_sulphuric_95p6_lw ; do
+  if [ ! -s $f ] ; then
+    echo "$f not found"
+    exit 1
+  fi
+done
+
+# slot, aerosol index, refractive index file, r_g (m), sigma_g, number
+# density (m-3)
+modes="soot      4 refract_sulphuric_75_lw   3.00e-7 1.56 3.98e8
+sulphuric 6 refract_sulphuric_75_lw   1.00e-6 1.29 7.49e7
+oceanic   3 refract_sulphuric_95p6_lw 1.40e-6 1.23 6.14e7
+ash       5 refract_sulphuric_95p6_lw 3.65e-6 1.28 1.34e7"
+
+status=0
+while read -u 3 slot index refract r_g sigma_g number ; do
+  mon=$out/${slot}_lw.mon
+  avg=$out/${slot}_lw_314_venus.avg
+  log=$out/${slot}_lw.log
+  rm -f $mon $avg $log
+  echo "$slot: Cscatter"
+  if ! Cscatter -w wl_lw_314_venus -r $refract \
+         -l -C $index -g 1.0 $r_g $sigma_g \
+         -n $number -o $mon -t 1 -M > $log 2>&1 || [ ! -s $mon ] \
+       || grep -q '\*\*\* Error' $log ; then
+    echo "$slot: Cscatter FAILED, see $log"
+    status=1
+    continue
+  fi
+  echo "$slot: Cscatter_average at $t_weight K"
+  if ! Cscatter_average -s ${SKELFILE_LW} -P 1 -w -p $t_weight \
+         -a $avg $mon >> $log 2>&1 || [ ! -s $avg ] \
+       || grep -q '\*\*\* Error' $log ; then
+    echo "$slot: Cscatter_average FAILED, see $log"
+    status=1
+    continue
+  fi
+  echo "$slot: made $avg"
+done 3<<< "$modes"
+
+echo -n 'Finished run_scatter_lw: '; date
+exit $status

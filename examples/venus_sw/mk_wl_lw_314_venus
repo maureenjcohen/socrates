@@ -72,21 +72,24 @@ def main():
     # 1/(100 nu) m for nu in cm-1.
     wl_cm = [1.0e-2 / nu for nu in nu_points]
 
-    grid = sorted(set(round(w, 15) for w in wl_um + wl_cm))
+    # Ten significant digits, as the spectral file holds its band edges,
+    # so grid points fall exactly on them; the strings also merge the
+    # 5 um edge, which both band ranges give.
+    grid = sorted(set('%.9e' % w for w in wl_um + wl_cm), key=float)
     if len(grid) > NPD_WAVELENGTH_SCAT:
         raise SystemExit('%d wavelengths, more than Cscatter takes (%d)'
                          % (len(grid), NPD_WAVELENGTH_SCAT))
 
     with open(WL_FILE, 'w') as f:
-        f.write('Wavelengths for Cscatter, 314-band LW file: every band '
-                'edge, and band centres over 5-25 um\n*BEGIN_DATA\n')
+        f.write('Cscatter wavelengths, 314-band LW file: band edges, '
+                'centres over 5-25 um\n*BEGIN_DATA\n')
         for wl in grid:
-            f.write('%.7e\n' % wl)
+            f.write(wl + '\n')
         f.write('*END\n')
 
     print('%s: %d wavelengths, %.4g to %.4g um'
-          % (os.path.basename(WL_FILE), len(grid), grid[0] * 1e6,
-             grid[-1] * 1e6))
+          % (os.path.basename(WL_FILE), len(grid), float(grid[0]) * 1e6,
+             float(grid[-1]) * 1e6))
 
 
 if __name__ == '__main__':

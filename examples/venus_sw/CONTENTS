@@ -175,6 +175,20 @@ mk_wl_lw_314_venus           wavelengths for Cscatter -w in the LW cloud
                              optics: every band edge, and band centres over
                              400-2000 cm-1 (475 points) -> wl_lw_314_venus:
                              ./mk_wl_lw_314_venus
+mk_refract_lw                refractive indices of the cloud modes for the
+                             LW file: Palmer & Williams to 25 um, Myhre et
+                             al. (2003) far-IR figures to 86.4 um (both
+                             concentrations), n = 1, k = 0 beyond ->
+                             refract_sulphuric_75_lw,
+                             refract_sulphuric_95p6_lw:
+                             ./mk_refract_lw <palmer_williams_h2so4.dat>
+                             <fig13 n table> <fig16 k table>
+run_scatter_lw               LW cloud optics: Mie properties of the four
+                             cloud modes on wl_lw_314_venus, then band
+                             averages on the LW skeleton, Planck-weighted
+                             at the temperature given -> $SP_DIR/cloud_lw/
+                             <slot>_lw.mon, <slot>_lw_314_venus.avg:
+                             ./podman_socrates ./run_scatter_lw <T (K)>
 
 Column runs
 -----------
