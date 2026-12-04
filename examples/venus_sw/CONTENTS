@@ -1,10 +1,17 @@
-Venus shortwave spectral file, 280 bands, 0.175-20 microns
-==========================================================
+Venus spectral files for SOCRATES
+=================================
 
-Recipe for sp_sw_280_je_venus: 13 gases (H2O, CO2, SO2, N2, CO, OCS, H2S,
-HDO, HCl, HF, cis-OSSO, trans-OSSO, OSO-S), H2O-H2O and CO2-CO2 continua,
-and five aerosol slots holding the Venus cloud modes. The p-T grid,
-data/gases/ptVenus, runs from 3.3e-6 to 9.2e6 Pa and 92 to 781 K.
+Recipes for the Venus shortwave and longwave spectral files:
+  sp_sw_250_venus_<absorber>  shortwave, 250 bands, 0.175-5 microns; the
+                              current shortwave file
+  sp_lw_314_venus             longwave, 314 bands, 1-1000 microns
+  sp_sw_280_venus_<absorber>, sp_sw_280_je_venus
+                              shortwave, 280 bands, 0.175-20 microns; not
+                              current, but several of their scripts make
+                              inputs of the 250-band and longwave files
+The current files share the p-T grid data/gases/ptVenus (3.3e-6 to
+9.2e6 Pa, 92 to 781 K) and five aerosol slots holding the Venus cloud
+modes and the UV absorber.
 
 Environment
 -----------
@@ -24,9 +31,13 @@ compare_sp        block-by-block comparison of two spectral files:
 column_summary    band-summed fluxes and heating rates of column runs,
                   side by side: ./column_summary <dir> [<dir> ...]
 
-Spectral file
--------------
-env_sw_280_venus             paths, maximum absorber paths, data file names;
+Shortwave spectral file, 280 bands, 0.175-20 microns
+----------------------------------------------------
+sp_sw_280_je_venus: 13 gases (H2O, CO2, SO2, N2, CO, OCS, H2S, HDO, HCl,
+HF, cis-OSSO, trans-OSSO, OSO-S), H2O-H2O and CO2-CO2 continua, five
+aerosol slots. The _je_ in a script's name marks one written to reproduce
+JE's reference file.
+env_sw_280_venus            paths, maximum absorber paths, data file names;
                              the UV absorber switch VENUS_UV_ABSORBER, haus
                              (default), crisp or ph, and the spectral file
                              each uses: sp_sw_280_venus_<absorber>
@@ -98,7 +109,14 @@ Bands 1-250 of the 280-band file; bands 136-250 have the edges of LW bands
 1-115 and use their line-by-line files. 12 gases (H2O with HDO folded in,
 CO2, SO2, N2, CO, OCS, H2S, HCl, HF, SO, S3, S4), H2O-H2O and CO2-CO2
 continua, five aerosol slots.
-env_sw_250_venus             paths, columns and band sets of the file; the
+Inputs made by scripts of the 280-band file, run before the scripts below:
+  run_lbl (mk_<gas>_lbl_sw_280_je_venus)
+                             line-by-line files of CO2 (bands 104-105),
+                             SO2, CO, OCS, H2S, HCl and HF
+  mk_sp_sw_280_je_venus      SO2 UV k-terms (bands 1-50)
+  mk_uv_sw_280_venus         CO2 UV, SO, S3 and S4 k-terms
+  run_scatter                cloud and UV absorber .mon files
+env_sw_250_venus            paths, columns and band sets of the file; the
                              UV absorber switch VENUS_UV_ABSORBER as for the
                              280-band file, spectral file
                              sp_sw_250_venus_<absorber>
