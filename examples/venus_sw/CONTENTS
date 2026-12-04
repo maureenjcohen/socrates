@@ -18,9 +18,6 @@ Container and build
 podman_socrates   runs a command (or a shell) in the lfric_dev container
 build             builds SOCRATES: ./podman_socrates ./build
 check_corr_k      checks corr_k and prep_spec against examples/corr_k
-check_je_file     runs a spectral file (the JE file by default) through
-                  l_run_cdf and compares with JE's stored output:
-                  ./check_je_file <je_ref_dir> [spectral file]
 num_diff          number-by-number comparison of two text files
 compare_sp        block-by-block comparison of two spectral files:
                   ./compare_sp <reference file> <new file>
@@ -37,9 +34,6 @@ mk_sp_sw_280_je_venus_skel   skeleton: bands, gases, continua, aerosols
 mk_<gas>_lbl_sw_280_je_venus line-by-line absorption for one gas (slow)
 mk_sp_sw_280_je_venus        k-terms from the line-by-line files, then the
                              spectral file
-mk_sp_je_gaps                the same, as sp_sw_280_je_venus_gaps: no CO2 in
-                             the 13 bands where the JE file has none; for
-                             comparison with the JE file only
 run_scatter                  Mie optics of the cloud modes -> .mon files;
                              modes 1 and 2 75% acid, modes 2' and 3 95.6%;
                              the soluble slot as VENUS_UV_ABSORBER selects
@@ -60,16 +54,14 @@ mk_haus_uv_absorber          UV absorber of Haus et al. (2015): absorption
                              depth 0.205 at 0.35 um)
 haus2015_uv_absorber.txt     Haus et al. (2015) Fig. 18 absorber
                              cross-section, as the Venus PCM tabulates it
-run_scatter_acid             the same Mie optics with every mode made of
-                             acid of one refractive index file
-refract_sulphuric_75_pw, refract_sulphuric_84p5, refract_sulphuric_95p6
-                             refractive index of 75, 84.5 and 95.6%
+fecl3.mon                    UV absorber of JE's file: FeCl3 Mie optics in
+                             the "soluble" slot (effective radius 0.49 um,
+                             mode 2 size); not yet a VENUS_UV_ABSORBER option
+refract_sulphuric_75_pw, refract_sulphuric_95p6
+                             refractive index of 75 and 95.6%
                              sulphuric acid at 300 K (Palmer & Williams
                              1975, Appl. Opt. 14, 208), on the wavelengths
                              of data/aerosol/refract_sulphuric
-acid_test                    column runs with the cloud at each of the
-                             three concentrations:
-                             ./podman_socrates ./acid_test <je_ref_dir>
 cis-OSSO.uvxsc, trans-OSSO.uvxsc, OSO-S.uvxsc, pt_single
                              UV cross-sections for the OSSO isomers
 mk_sp_sw_280_venus_skel      skeleton of our own file: as the JE skeleton
@@ -272,6 +264,25 @@ run_column_lw_venus     one LW column with the mk_venus_atm inputs, the
                         [file] [emissivity]
 Run: Cl_run_cdf -N planet.nml -B venus -s sp_sw_280_je_venus -R 1 280 -S
      -r -g 4 -u -C 5 -ch 280 -a
+
+Archive
+-------
+archive/ holds scripts and data no longer used to build the spectral files,
+kept as a record. The scripts expect to sit in this directory beside the
+files they call; copy one back here to run it.
+check_je_file           runs a spectral file (the JE file by default) through
+                        l_run_cdf and compares with JE's stored output:
+                        ./check_je_file <je_ref_dir> [spectral file]
+mk_sp_je_gaps           as mk_sp_sw_280_je_venus, written as
+                        sp_sw_280_je_venus_gaps: no CO2 in the 13 bands where
+                        the JE file has none; for comparison with that file
+run_scatter_acid        the cloud Mie optics with every mode made of acid of
+                        one refractive index file
+refract_sulphuric_84p5  refractive index of 84.5% sulphuric acid at 300 K
+                        (Palmer & Williams 1975)
+acid_test               column runs with the cloud at 75, 84.5 and 95.6%:
+                        ./podman_socrates ./acid_test <je_ref_dir>
+time_co2_band           times the CO2 line-by-line calculation of one band
 
 Line lists (not in git)
 -----------------------

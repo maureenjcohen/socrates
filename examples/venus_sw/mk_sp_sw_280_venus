@@ -17,8 +17,8 @@
 # lists SO, S3 and S4 in their place.
 #
 # The CO2 and SO2 line k files are concatenated here from the per-band
-# files, because mk_sp_je_gaps writes a CO2 concatenation with bands left
-# out under the name the JE recipe uses.
+# files, because a CO2 concatenation under the name the JE recipe uses may
+# have bands left out.
 #
 # Usage, inside the container, after ./run_scatter:
 #   ./podman_socrates ./mk_sp_sw_280_venus

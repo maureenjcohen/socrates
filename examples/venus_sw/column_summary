@@ -4,7 +4,7 @@
 Each argument is a directory holding the CDL text output of a column run:
 new.vflx (total downward flux), new.uflx (upward), new.nflx (net downward)
 and new.hrts (heating rate), each of shape (band, level), level 1 at the top.
-check_je_file and acid_test write such directories.
+run_column_venus writes such directories.
 
 Printed, with the first directory as the reference for the differences:
   - incoming and reflected flux at the top, absorbed flux (net at the top)
