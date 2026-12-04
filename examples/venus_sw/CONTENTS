@@ -171,6 +171,10 @@ mk_cont_lw_314_venus         continuum k-terms on pt_cont_100_800, Planck
                              ($VENUS_SW_WORK/cia/ by default), and the H2O
                              self continuum once the H2O line map exists:
                              ./podman_socrates ./mk_cont_lw_314_venus
+mk_wl_lw_314_venus           wavelengths for Cscatter -w in the LW cloud
+                             optics: every band edge, and band centres over
+                             400-2000 cm-1 (475 points) -> wl_lw_314_venus:
+                             ./mk_wl_lw_314_venus
 
 Column runs
 -----------

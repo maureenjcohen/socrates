@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Writes wl_lw_314_venus, the wavelengths at which Cscatter computes the
+Mie properties of the cloud modes for the 314-band LW file.
+
+Cscatter_average interpolates the single-scattering properties linearly
+between these points across each band, and Cscatter takes at most 500 of
+them (npd_wavelength_scat). The grid holds:
+
+  - every edge of the 314 bands, so no band is averaged across a point
+    outside it, and the grid spans the file's range, 1.0-1000 um;
+  - the centre of every band over 400-2000 cm-1 (5-25 um), where the
+    acid's infrared absorption bands lie and most emission at cloud
+    temperatures falls: 5 cm-1 spacing there, 10 cm-1 elsewhere in the
+    far infrared.
+
+The band edges repeat those of mk_sp_lw_314_venus_skel and must be kept
+in step with it.
+
+Usage: mk_wl_lw_314_venus
+Runs on the host; needs only the Python 3 standard library.
+"""
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WL_FILE = os.path.join(HERE, 'wl_lw_314_venus')
+
+# Bands 1-115: uniform in wavelength (um), as (start, end, width).
+UM_RANGES = [(1.0, 1.2, 0.01), (1.2, 2.4, 0.02), (2.4, 3.3, 0.05),
+             (3.3, 5.0, 0.1)]
+# Bands 116-314: 10 cm-1 bands from 2000 down to 10 cm-1.
+CM_HI = 2000
+CM_LO = 10
+CM_WIDTH = 10
+# Band centres are added over this wavenumber range (cm-1).
+CENTRE_LO = 400
+CENTRE_HI = 2000
+
+N_BAND = 314
+NPD_WAVELENGTH_SCAT = 500
+
+
+def um_edges():
+    """Edges (m) of bands 1-115, in increasing wavelength."""
+    edges = []
+    for lo, hi, width in UM_RANGES:
+        n = int(round((hi - lo) / width))
+        for i in range(n + 1):
+            edges.append(round(lo + i * width, 6) * 1.0e-6)
+    return sorted(set(edges))
+
+
+def cm_edges():
+    """Edges (cm-1) of bands 116-314, in decreasing wavenumber."""
+    return list(range(CM_HI, CM_LO - 1, -CM_WIDTH))
+
+
+def main():
+    wl_um = um_edges()
+    nu_edges = cm_edges()
+    n_band = (len(wl_um) - 1) + (len(nu_edges) - 1)
+    if n_band != N_BAND:
+        raise SystemExit('band edges give %d bands, not %d'
+                         % (n_band, N_BAND))
+    if abs(wl_um[-1] - 1.0e-2 / nu_edges[0]) > 1.0e-12:
+        raise SystemExit('the um and cm-1 bands do not meet')
+
+    nu_points = set(float(nu) for nu in nu_edges)
+    for nu in nu_edges[:-1]:
+        centre = nu - 0.5 * CM_WIDTH
+        if CENTRE_LO <= centre <= CENTRE_HI:
+            nu_points.add(centre)
+    # 1/(100 nu) m for nu in cm-1.
+    wl_cm = [1.0e-2 / nu for nu in nu_points]
+
+    grid = sorted(set(round(w, 15) for w in wl_um + wl_cm))
+    if len(grid) > NPD_WAVELENGTH_SCAT:
+        raise SystemExit('%d wavelengths, more than Cscatter takes (%d)'
+                         % (len(grid), NPD_WAVELENGTH_SCAT))
+
+    with open(WL_FILE, 'w') as f:
+        f.write('Wavelengths for Cscatter, 314-band LW file: every band '
+                'edge, and band centres over 5-25 um\n*BEGIN_DATA\n')
+        for wl in grid:
+            f.write('%.7e\n' % wl)
+        f.write('*END\n')
+
+    print('%s: %d wavelengths, %.4g to %.4g um'
+          % (os.path.basename(WL_FILE), len(grid), grid[0] * 1e6,
+             grid[-1] * 1e6))
+
+
+if __name__ == '__main__':
+    main()

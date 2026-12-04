@@ -124,11 +124,11 @@ PROGRAM scatter_average_90
 !
   INTEGER :: n_phf_term_fit
 !       Number of terms in the phase function provided
-  REAL  (RealK) :: absorption_band(npd_band, npd_mie_block)
+  REAL  (RealK), ALLOCATABLE :: absorption_band(:, :)
 !       Band-averaged absorption
-  REAL  (RealK) :: scattering_band(npd_band, npd_mie_block)
+  REAL  (RealK), ALLOCATABLE :: scattering_band(:, :)
 !       Band-averaged absorption
-  REAL  (RealK) :: phase_fnc_band(npd_band, npd_phase_term, npd_mie_block)
+  REAL  (RealK), ALLOCATABLE :: phase_fnc_band(:, :, :)
 !       Band-averaged absorption
 !
   REAL  (RealK) :: exclude_low(npd_exclude)
@@ -190,6 +190,14 @@ PROGRAM scatter_average_90
   WRITE(*, "(a)") "Enter the name of the spectral file."
   READ(*, "(a)") file_spectral
   CALL read_spectrum(file_spectral, Spectrum)
+
+! Size the band-averaged arrays from the spectral file, on the heap:
+! a static phase-function array at a fixed band limit approaches the
+! 2 GiB static-data limit of the default code model.
+  ALLOCATE(absorption_band(Spectrum%Basic%n_band, npd_mie_block))
+  ALLOCATE(scattering_band(Spectrum%Basic%n_band, npd_mie_block))
+  ALLOCATE(phase_fnc_band(Spectrum%Basic%n_band, npd_phase_term, &
+                          npd_mie_block))
 
 ! Find limits of wavenumbers required by spectral file
   nu_min=MINVAL(1.0_RealK/Spectrum%Basic%wavelength_long( &
@@ -299,7 +307,7 @@ PROGRAM scatter_average_90
         absorption_band(1, n_block), &
         scattering_band(1, n_block), &
         n_phf_term_fit, phase_fnc_band(1, 1, n_block), &
-        npd_band, npd_phase_term &
+        Spectrum%Basic%n_band, npd_phase_term &
         )
     ENDIF
   ENDDO
