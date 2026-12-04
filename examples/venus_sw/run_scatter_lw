@@ -17,6 +17,9 @@
 # <slot>_lw_314_venus.avg (band averages) for prep_spec. Existing files are
 # replaced. Needs the build in which Cscatter_average sizes its band arrays
 # from the spectral file, since the skeleton has more than 301 bands.
+# With CLOUD_LW_VARIANT set (e.g. kpw), the refractive index files with
+# that suffix (refract_sulphuric_75_lw_<variant>, ...) are used and the
+# output goes to $SP_DIR/cloud_lw_<variant>/, beside the reference optics.
 # Usage: ./podman_socrates ./run_scatter_lw <Planck weighting temperature>
 
 set -eu
@@ -28,11 +31,13 @@ t_weight=$1
 
 echo -n 'Started run_scatter_lw: '; date
 . ./env_lw_314_venus
-out=$SP_DIR/cloud_lw
+variant=${CLOUD_LW_VARIANT:-}
+sfx=${variant:+_$variant}
+out=$SP_DIR/cloud_lw$sfx
 mkdir -p $out
 ./mk_sp_lw_314_venus_skel ${SKELFILE_LW} > /dev/null
 
-for f in wl_lw_314_venus refract_sulphuric_75_lw refract_sulphuric_95p6_lw ; do
+for f in wl_lw_314_venus refract_sulphuric_75_lw$sfx refract_sulphuric_95p6_lw$sfx ; do
   if [ ! -s $f ] ; then
     echo "$f not found"
     exit 1
@@ -41,10 +46,10 @@ done
 
 # slot, aerosol index, refractive index file, r_g (m), sigma_g, number
 # density (m-3)
-modes="soot      4 refract_sulphuric_75_lw   3.00e-7 1.56 3.98e8
-sulphuric 6 refract_sulphuric_75_lw   1.00e-6 1.29 7.49e7
-oceanic   3 refract_sulphuric_95p6_lw 1.40e-6 1.23 6.14e7
-ash       5 refract_sulphuric_95p6_lw 3.65e-6 1.28 1.34e7"
+modes="soot      4 refract_sulphuric_75_lw$sfx   3.00e-7 1.56 3.98e8
+sulphuric 6 refract_sulphuric_75_lw$sfx   1.00e-6 1.29 7.49e7
+oceanic   3 refract_sulphuric_95p6_lw$sfx 1.40e-6 1.23 6.14e7
+ash       5 refract_sulphuric_95p6_lw$sfx 3.65e-6 1.28 1.34e7"
 
 status=0
 while read -u 3 slot index refract r_g sigma_g number ; do

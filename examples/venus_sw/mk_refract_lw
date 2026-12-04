@@ -17,12 +17,19 @@ Sources, by wavelength:
                  No n is measured there; Mie theory gives zero extinction
                  for a refractive index of 1 + 0i.
 
+With --k-match-pw the files are written with the suffix _kpw, and in each
+the far-infrared k is multiplied by the one factor that makes it equal
+Palmer & Williams' k at 25 um for that concentration, so that k is
+continuous there; n is unchanged. The two sources differ by about a factor
+of two where they overlap (22-25 um), and this variant measures what that
+difference does to the fluxes.
+
 Temperature dependence is neglected. Cscatter -l interpolates linearly
 between these points, so the step to n = 1, k = 0 is placed 0.01 % beyond
 the last far-infrared point.
 
-Usage: mk_refract_lw <palmer_williams_h2so4.dat> <fig13 n table>
-                     <fig16 k table>
+Usage: mk_refract_lw [--k-match-pw] <palmer_williams_h2so4.dat>
+                     <fig13 n table> <fig16 k table>
   The figure tables are the outputs of digitise_myhre2003_fig13.py and
   digitise_myhre2003_fig16.py: wavenumber (cm-1) then n or k in the first
   two columns, '#' header lines.
@@ -102,10 +109,13 @@ def far_ir(fig13, fig16):
 
 
 def main():
-    if len(sys.argv) != 4:
+    args = sys.argv[1:]
+    match_k = '--k-match-pw' in args
+    args = [a for a in args if a != '--k-match-pw']
+    if len(args) != 3:
         raise SystemExit(__doc__)
-    real, imag = read_pw(sys.argv[1])
-    fir = far_ir(sys.argv[2], sys.argv[3])
+    real, imag = read_pw(args[0])
+    fir = far_ir(args[1], args[2])
     last = fir[-1][0]
     inert = [(last * INERT_STEP, 1.0, 0.0)] + [(w, 1.0, 0.0)
                                                 for w in INERT_END]
@@ -113,20 +123,27 @@ def main():
         col = PW_COLUMN[conc]
         pw = sorted((1.0e-2 / r[0], r[col], i[col])
                     for r, i in zip(real, imag) if r[0] >= NU_JOIN)
-        rows = pw + fir + inert
+        if match_k:
+            scale = pw[-1][2] / fir[0][2]
+            path = path + '_kpw'
+            note = ' with k scaled by %.4f' % scale
+        else:
+            scale = 1.0
+            note = ''
+        rows = pw + [(w, n, k * scale) for w, n, k in fir] + inert
         with open(path, 'w') as f:
             f.write('Refractive Index of %s %% Sulphuric Acid Droplets, LW: '
                     'Palmer & Williams (1975) to 25 um, Myhre et al. (2003) '
-                    'figures to %.1f um, inert beyond\n'
+                    'figures%s to %.1f um, inert beyond\n'
                     '     Wavelength (m)  Real Part       Imaginary Part\n'
-                    '*BEGIN_DATA\n' % (conc, last * 1e6))
+                    '*BEGIN_DATA\n' % (conc, note, last * 1e6))
             for w, n, k in rows:
                 f.write('     %.5e     %.5e     %.5e\n' % (w, n, k))
             f.write('*END\n')
         print('%s: %d points; at 25 um Palmer & Williams n, k = %.3f, %.3f, '
-              'Myhre n, k = %.3f, %.3f'
+              'Myhre n, k = %.3f, %.3f; far-infrared k scaled by %.4f'
               % (os.path.basename(path), len(rows), pw[-1][1], pw[-1][2],
-                 fir[0][1], fir[0][2]))
+                 fir[0][1], fir[0][2], scale))
     print('far infrared: %d points, %.2f-%.2f um; inert beyond %.2f um'
           % (len(fir), fir[0][0] * 1e6, last * 1e6, last * 1e6))
 

@@ -180,7 +180,9 @@ mk_sp_lw_314_venus           assembles the LW reference file sp_lw_314_venus
                              from the k files of run_k_lw and
                              mk_cont_lw_314_venus and the cloud optics of
                              run_scatter_lw, then sets each band's major
-                             gas with tidy_90:
+                             gas with tidy_90; CLOUD_LW_VARIANT=<v> takes the
+                             optics from cloud_lw_<v> and writes
+                             sp_lw_314_venus_<v>:
                              ./podman_socrates ./mk_sp_lw_314_venus
 major_gas                    major gas and number of gases of each band of a
                              spectral file, and a count of bands per major
@@ -197,14 +199,20 @@ mk_refract_lw                refractive indices of the cloud modes for the
                              al. (2003) far-IR figures to 86.4 um (both
                              concentrations), n = 1, k = 0 beyond ->
                              refract_sulphuric_75_lw,
-                             refract_sulphuric_95p6_lw:
-                             ./mk_refract_lw <palmer_williams_h2so4.dat>
+                             refract_sulphuric_95p6_lw; with --k-match-pw,
+                             the far-IR k scaled to meet Palmer & Williams
+                             at 25 um -> refract_sulphuric_75_lw_kpw,
+                             refract_sulphuric_95p6_lw_kpw:
+                             ./mk_refract_lw [--k-match-pw]
+                             <palmer_williams_h2so4.dat>
                              <fig13 n table> <fig16 k table>
 run_scatter_lw               LW cloud optics: Mie properties of the four
                              cloud modes on wl_lw_314_venus, then band
                              averages on the LW skeleton, Planck-weighted
                              at the temperature given -> $SP_DIR/cloud_lw/
-                             <slot>_lw.mon, <slot>_lw_314_venus.avg:
+                             <slot>_lw.mon, <slot>_lw_314_venus.avg;
+                             CLOUD_LW_VARIANT=<v> uses the refract_*_lw_<v>
+                             files and writes $SP_DIR/cloud_lw_<v>/:
                              ./podman_socrates ./run_scatter_lw <T (K)>
 
 Column runs

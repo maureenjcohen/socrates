@@ -21,11 +21,18 @@
 # run_scatter_lw:
 #   ./podman_socrates ./mk_sp_lw_314_venus
 # Output: SPECFILE_LW and SPECFILE_LW_k, with the prep_spec and tidy_90 logs.
+# With CLOUD_LW_VARIANT set (e.g. kpw), the cloud optics come from
+# $SP_DIR/cloud_lw_<variant>/ (run_scatter_lw with the same setting) and the
+# output is SPECFILE_LW_<variant>; everything else is as for the reference.
 
 set -eu
 cd "$(dirname "$0")"
 echo -n 'Started mk_sp_lw_314_venus: '; date
 . ./env_lw_314_venus
+variant=${CLOUD_LW_VARIANT:-}
+sfx=${variant:+_$variant}
+CLOUD_LW_DIR="$SP_DIR/cloud_lw$sfx"
+SPECFILE_LW="$SPECFILE_LW$sfx"
 
 ./mk_sp_lw_314_venus_skel "$SKELFILE_LW" > /dev/null
 
@@ -67,7 +74,7 @@ for ((i = 1; i <= 314; i++)) ; do
   fi
 done
 for slot in oceanic soot ash sulphuric ; do
-  need "$SP_DIR/cloud_lw/${slot}_lw_314_venus.avg" run_scatter_lw
+  need "$CLOUD_LW_DIR/${slot}_lw_314_venus.avg" run_scatter_lw
 done
 if [ $missing -ne 0 ] ; then
   exit 1
@@ -130,16 +137,16 @@ $K_LW_DIR/h2o-h2o_lw_all_c
 y
 $SP_DIR/co2-co2_lw_c
 11
-$SP_DIR/cloud_lw/oceanic_lw_314_venus.avg
+$CLOUD_LW_DIR/oceanic_lw_314_venus.avg
 11
 y
-$SP_DIR/cloud_lw/soot_lw_314_venus.avg
+$CLOUD_LW_DIR/soot_lw_314_venus.avg
 11
 y
-$SP_DIR/cloud_lw/ash_lw_314_venus.avg
+$CLOUD_LW_DIR/ash_lw_314_venus.avg
 11
 y
-$SP_DIR/cloud_lw/sulphuric_lw_314_venus.avg
+$CLOUD_LW_DIR/sulphuric_lw_314_venus.avg
 -1
 EOF
 
