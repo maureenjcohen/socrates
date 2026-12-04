@@ -1,0 +1,109 @@
+# Paths and data for the 250-band shortwave file (0.175-5.0 um). Its bands are
+# bands 1-250 of the 280-band file, so line-by-line files of either serve the
+# other band for band, and SW band b (136-250) has the edges of LW band b-135.
+VENUS_SW_WORK="${VENUS_SW_WORK:?Set VENUS_SW_WORK to the work directory}"
+LINE_DATA_DIR="${LINE_DATA_DIR:?Set LINE_DATA_DIR to the HITRAN line-list directory}"
+SW_DATA="${VENUS_SW_WORK}/lbl"
+LW_DATA="${VENUS_SW_WORK}/lbl_lw"
+SP_DIR="${VENUS_SW_WORK}/sp"
+# Per-band k files of this file.
+K_SW_DIR="$SP_DIR/k_sw250"
+
+SKELFILE_SW250="$SP_DIR/sp_sw_250_venus_skel"
+
+# UV absorber, VENUS_UV_ABSORBER, as for the 280-band file: haus (default),
+# crisp or ph. It selects the soluble slot's optics (run_scatter) and the
+# name of the spectral file.
+VENUS_UV_ABSORBER="${VENUS_UV_ABSORBER:-haus}"
+case "$VENUS_UV_ABSORBER" in
+  haus|crisp|ph) SPECFILE_SW250="$SP_DIR/sp_sw_250_venus_${VENUS_UV_ABSORBER}" ;;
+  *) echo "VENUS_UV_ABSORBER must be crisp, ph or haus, not $VENUS_UV_ABSORBER" >&2
+     exit 1 ;;
+esac
+
+SOLSPEC="${RAD_DATA}/solar/sun"
+GAS_DATA_DIR="${RAD_DATA}/gases"
+PT_FILE="ptVenus"
+
+# Column amounts (kg m-2) of each gas of the file, and of each continuum
+# (kg2 m-5), in the reference column (venus_atm_obs_so2.raw and the SO, S3
+# and S4 profiles), with its surface pressure (Pa), in the file's gas order.
+# tidy_90 uses them to make the strongest absorber of each band its major gas.
+COL_VENUS_H2O="1.2652e+01"
+COL_VENUS_CO2="1.0140e+06"
+COL_VENUS_SO2="1.5544e+02"
+COL_VENUS_N2="2.3455e+04"
+COL_VENUS_CO="2.2993e+00"
+COL_VENUS_OCS="2.7359e+00"
+COL_VENUS_H2S="1.1624e+00"
+COL_VENUS_HCl="3.4610e-01"
+COL_VENUS_HF="6.0165e-04"
+COL_VENUS_SO="4.1414e-06"
+COL_VENUS_S3="2.2621e-05"
+COL_VENUS_S4="1.0551e-05"
+COL_VENUS_H2OC="5.6005e-03"
+COL_VENUS_CO2C="3.5494e+07"
+P_SURF_VENUS="9.2057e+06"
+
+# Maximum columns (kg m-2) of the line k-term fits, as in the 280-band file.
+COL_MASS_K_CO2="1.014e+06"
+COL_MASS_K_H2O="1.289e+01"
+COL_MASS_K_SO2="2.290e+02"
+COL_MASS_K_OCS="2.736e+01"
+COL_MASS_K_CO="2.299E+01"
+COL_MASS_K_HCl="3.461e+00"
+COL_MASS_K_HF="6.017e-03"
+COL_MASS_K_H2S="1.163e+01"
+
+# HITEMP inputs: the archives, and the per-band files split from them, in the
+# directories of the LW file (podman_socrates mounts them read-only). The SW
+# files carry their own prefixes, co2_sw and h2o_sw.
+HITEMP_CO2_ARCHIVE="${HITEMP_CO2_ARCHIVE:-/exomars/data/external/hitemp/co2_2024/02_HITEMP2024.par.bz2}"
+HITEMP_CO2_DIR="${HITEMP_CO2_DIR:-/exomars/projects/mc5526/socrates/hitemp_co2_lw314}"
+HITEMP_H2O_ZIPDIR="${HITEMP_H2O_ZIPDIR:-/exomars/data/external/hitemp/h2o_2010}"
+HITEMP_H2O_DIR="${HITEMP_H2O_DIR:-/exomars/projects/mc5526/socrates/hitemp_h2o_lw314}"
+HITRAN_H2O="$LINE_DATA_DIR/HITRAN2020_H2O.par"
+CONT_H2O_FRN="${RAD_DATA}/continua/caviar_frn"
+
+# CO2 lines, by band:
+#   104-105  HITRAN2020, Perrin & Hartmann chi, 50 cm-1 cut-off: the -L files
+#            of mk_co2_lbl_sw_280_je_venus;
+#   106-135  filtered HITEMP 2024, Bezard chi renormalised, 250 cm-1 cut-off:
+#            -L files of mk_lbl_sw_250_venus co2;
+#   136-250  the -L files of LW bands 1-115 (mk_co2_lbl_lw_314_venus).
+# Bands 1-103 hold no CO2 lines; bands 1-11 hold the CO2 UV cross-sections.
+CO2_SW_BANDS="104-250"
+CO2_SW_LBL_BANDS="106-135"
+# H2O lines, by band:
+#   30-135   filtered HITEMP2010 with HDO and D2O from HITRAN2020 at 120 and
+#            120^2 times the terrestrial abundance: -L files of
+#            mk_lbl_sw_250_venus h2o;
+#   136-250  the -L files of LW bands 1-115 (mk_h2o_lbl_lw_314_venus).
+# Bands 30-65 (0.32-0.5 um) lie beyond the foreign continuum table, which
+# ends at 20000 cm-1, so their lines keep the CKD plinth and carry no
+# continuum; from band 66 the plinth is removed and the foreign continuum
+# added, as in the LW file.
+H2O_SW_BANDS="30-250"
+H2O_SW_LBL_BANDS="30-135"
+H2O_FRN_FIRST=66
+
+# Continua, tabulated on 100-800 K so neither is held at an edge value over
+# Venus temperatures. The CO2-CO2 CIA file is the LW file's; it holds no data
+# above 10000 cm-1, so it is fitted over bands 136-250 only.
+CONT_PT_FILE="${RAD_DATA}/continua/pt_cont_100_800"
+CONT_CO2_CO2_VENUS="${CONT_CO2_CO2_VENUS:-${VENUS_SW_WORK}/cia/CO2-CO2_venus.cia}"
+CONT_H2O_S260="${RAD_DATA}/continua/elsey_shine_s260"
+CONT_H2O_S296="${RAD_DATA}/continua/elsey_shine_s296"
+COL_CO2C="1.0e7"
+COL_H2OC="1.0e+03"
+CO2C_SW_BANDS="136-250"
+
+# k files taken unchanged from the 280-band build, whose bands 1-250 have the
+# same edges: UV cross-sections of SO2 (bands 1-50, mk_sp_sw_280_je_venus),
+# CO2 (1-11) and SO (3-15), and visible cross-sections of S3 (36-85) and S4
+# (51-80), from mk_uv_sw_280_venus.
+K_SO2_UV="$SP_DIR/so2_u280_l"
+K_CO2_UV="$SP_DIR/co2_u280_l"
+K_SO_UV="$SP_DIR/so_u280_l"
+K_S3="$SP_DIR/s3_u280_l"
+K_S4="$SP_DIR/s4_u280_l"

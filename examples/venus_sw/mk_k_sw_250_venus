@@ -1,0 +1,152 @@
+#!/bin/bash
+# Line k-terms of one gas for the 250-band SW file, fitted from line-by-line
+# (-L) files, one band per Ccorr_k run: weighted by the solar spectrum (+S),
+# binned fit to tolerance 5.0e-4 (-b), look-up table scaling (-lk), with the
+# maximum column COL_MASS_K_<gas>.
+#   co2  bands 104-250, self-broadened (-sb): 104-105 from the -L files of
+#        mk_co2_lbl_sw_280_je_venus (-lp 2), 106-135 from mk_lbl_sw_250_venus
+#        co2 (-lp 3), 136-250 from LW bands 1-115 of mk_co2_lbl_lw_314_venus
+#        (*_bz250 with -lp 3 to LW band 86, *_ph100 with -lp 2 beyond)
+#   h2o  bands 30-250: 30-135 from mk_lbl_sw_250_venus h2o, 136-250 from LW
+#        bands 1-115 of mk_h2o_lbl_lw_314_venus; each band also writes its
+#        k-term map, h2o_sw<band>_l_map.nc, on which the H2O self continuum
+#        of that band is fitted
+#   so2  bands 211-250, from the per-band -L files of
+#        mk_so2_lbl_sw_280_je_venus
+#   co, hcl, hf (104-250), ocs (104-248), h2s (123-250)
+#        from the -L files of mk_<gas>_lbl_sw_280_je_venus
+# A band marked .nolines by mk_lbl_sw_250_venus is left out.
+#
+# Output in $K_SW_DIR: <gas>_sw<band>_l (k-terms for prep_spec),
+# <gas>_sw<band>_lm (monitor), <gas>_sw<band>_log, and a <gas>_sw<band>.done
+# marker once the run has ended without error.
+#
+# Usage: ./podman_socrates ./mk_k_sw_250_venus <gas> [first last]
+# The optional band range is intersected with the gas's bands.
+# Complete bands are skipped; an incomplete one is deleted and made again.
+# A failed or skipped band does not stop the others. Exit status: 1 if a
+# Ccorr_k run failed, else 3 if a band was skipped for want of its -L file,
+# else 5 if the range holds none of the gas's bands, else 0.
+
+if [ $RAD_BIN ] ; then
+  echo "Using code compiled in "$RAD_BIN
+else
+  echo "Path to code not set."
+  exit 1
+fi
+
+procs=${VENUS_SW_PROCS:-8}
+. ./env_sw_250_venus
+if [[ $VENUS_SW_WORK != /* ]] ; then
+  echo "VENUS_SW_WORK must be an absolute path"
+  exit 1
+fi
+
+gas=$1
+case "$gas" in
+  co2) index=2  ; col=$COL_MASS_K_CO2 ; range=$CO2_SW_BANDS ;;
+  h2o) index=1  ; col=$COL_MASS_K_H2O ; range=$H2O_SW_BANDS ;;
+  so2) index=9  ; col=$COL_MASS_K_SO2 ; range=211-250 ;;
+  co)  index=5  ; col=$COL_MASS_K_CO  ; range=104-250 ;;
+  ocs) index=25 ; col=$COL_MASS_K_OCS ; range=104-248 ;;
+  h2s) index=36 ; col=$COL_MASS_K_H2S ; range=123-250 ;;
+  hcl) index=51 ; col=$COL_MASS_K_HCl ; range=104-250 ;;
+  hf)  index=52 ; col=$COL_MASS_K_HF  ; range=104-250 ;;
+  *)   echo "Gas must be one of co2 h2o so2 co ocs h2s hcl hf"
+       exit 1 ;;
+esac
+first=${2:-1}
+last=${3:-250}
+if (( first < 1 || last > 250 || first > last )) ; then
+  echo "Bands must satisfy 1 <= first <= last <= 250"
+  exit 1
+fi
+(( first < ${range%-*} )) && first=${range%-*}
+(( last > ${range#*-} )) && last=${range#*-}
+if (( first > last )) ; then
+  exit 5
+fi
+
+# -L file of band $1 (or "nolines"), and the options it needs.
+lbl_file () {
+  local i=$1 lw=$(( $1 - 135 ))
+  extra=""
+  case "$gas" in
+    co2)
+      if (( i <= 105 )) ; then
+        lbl=$SW_DATA/co2_sblbl_s${i}_${PT_FILE}_gf0.9-1.0.nc ; extra="-lp 2"
+      elif (( i <= 135 )) ; then
+        lbl=$SW_DATA/co2_lbl_sw${i}_${PT_FILE}_bz250 ; extra="-lp 3"
+        if [ -e ${lbl}.nolines ] ; then lbl=nolines ; else lbl=${lbl}.nc ; fi
+      elif (( lw <= 86 )) ; then
+        lbl=$LW_DATA/co2_lbl_lw${lw}_${PT_FILE}_bz250.nc ; extra="-lp 3"
+      else
+        lbl=$LW_DATA/co2_lbl_lw${lw}_${PT_FILE}_ph100.nc ; extra="-lp 2"
+      fi
+      extra="-sb ${GAS_DATA_DIR}/gas_fractions_09_10 ${extra}" ;;
+    h2o)
+      if (( i <= 135 )) ; then
+        lbl=$SW_DATA/h2o_lbl_sw${i}_${PT_FILE}
+        if [ -e ${lbl}.nolines ] ; then lbl=nolines ; else lbl=${lbl}.nc ; fi
+      else
+        lbl=$LW_DATA/h2o_lbl_lw${lw}_${PT_FILE}.nc
+      fi
+      extra="-sm $K_SW_DIR/h2o_sw${i}_l_map.nc" ;;
+    so2)
+      lbl=$SW_DATA/so2_lbl_s${i}_${PT_FILE}.nc ;;
+    *)
+      lbl=$SW_DATA/${gas}_lbl_280_${PT_FILE}.nc ;;
+  esac
+}
+
+mkdir -p ${K_SW_DIR}
+./mk_sp_sw_250_venus_skel ${SKELFILE_SW250} > /dev/null || exit 1
+
+status=0
+echo "Fitting ${gas} k-terms"
+for ((i = first; i <= last; i++))
+do
+  out=$K_SW_DIR/${gas}_sw${i}_l
+  log=$K_SW_DIR/${gas}_sw${i}_log
+  if [ -e $K_SW_DIR/${gas}_sw${i}.done ] ; then
+    echo "Band ${i}: complete"
+    continue
+  fi
+  lbl_file ${i}
+  if [ "$lbl" = nolines ] ; then
+    echo "Band ${i}: no lines"
+    continue
+  fi
+  if [ ! -s ${lbl} ] ; then
+    echo "Band ${i}: skipped, ${lbl} not found or empty"
+    status=3
+    continue
+  fi
+  # Ccorr_k does not overwrite its NetCDF output or the map.
+  rm -f ${out} ${out}.nc $K_SW_DIR/${gas}_sw${i}_lm ${log} \
+        $K_SW_DIR/${gas}_sw${i}_l_map.nc
+  # Ccorr_k runs in a directory of its own: the lock file that makes input
+  # errors fatal lives in the working directory, and a job that shared it
+  # with others would lose it when another job finished, then wait forever
+  # for input from a terminal on its first input error.
+  rundir=$K_SW_DIR/run/${gas}${i}
+  mkdir -p ${rundir}
+  ( cd ${rundir} && \
+    Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} \
+    -R ${i} ${i} -l ${index} ${col} -b 5.0e-4 ${extra} \
+    -s ${SKELFILE_SW250} +S ${SOLSPEC} -lk \
+    -o ${out} -m $K_SW_DIR/${gas}_sw${i}_lm \
+    -L ${lbl} \
+    -np $procs \
+    > ${log} 2>&1 )
+  if [ -s ${out} ] && grep -q 'corr_k : Execution ends' ${log} \
+     && ! grep -q '\*\*\* Error' ${log} ; then
+    touch $K_SW_DIR/${gas}_sw${i}.done
+    rm -rf ${rundir}
+    echo "Band ${i}: made from ${lbl}"
+  else
+    echo "Band ${i}: FAILED, see ${log}"
+    status=1
+  fi
+done
+exit $status

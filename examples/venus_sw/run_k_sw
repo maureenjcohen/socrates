@@ -1,0 +1,35 @@
+#!/bin/bash
+# Fits the line k-terms of the 250-band SW file (mk_k_sw_250_venus), one gas
+# and band per job, several jobs at a time. A job skips a band that is already
+# complete and remakes one left incomplete, so rerunning completes an
+# interrupted set.
+# Usage: ./podman_socrates ./run_k_sw <jobs at once> [gas ...]
+# Gases default to co2 h2o so2 co ocs h2s hcl hf.
+# Threads per job: VENUS_SW_PROCS, default 8.
+# Exits non-zero if any band failed.
+set -eu
+njobs=$1
+shift
+gases=${*:-co2 h2o so2 co ocs h2s hcl hf}
+if (( njobs < 1 )) ; then
+  echo "Need jobs >= 1"
+  exit 1
+fi
+export VENUS_SW_PROCS=${VENUS_SW_PROCS:-8}
+. ./env_sw_250_venus
+mkdir -p "$K_SW_DIR"
+./mk_sp_sw_250_venus_skel "$SKELFILE_SW250" > /dev/null
+
+# Every gas and band 1-250 is listed; mk_k_sw_250_venus passes over bands
+# outside a gas's own set. Bands go from the last down: the near-infrared
+# bands hold the most spectral points, so their long jobs start first and the
+# short ones fill in at the end.
+for g in $gases; do
+  for b in $(seq 250 -1 1); do echo "./mk_k_sw_250_venus $g $b $b"; done
+done \
+| xargs -P "$njobs" -I{} sh -c '{} > /dev/null 2>&1; case $? in
+    0) echo "done: {}" ;;
+    3) echo "skipped, -L file missing or empty: {}" ;;
+    5) ;;
+    *) echo "FAILED: {}"; exit 1 ;;
+  esac'

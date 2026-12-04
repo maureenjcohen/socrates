@@ -92,6 +92,47 @@ mk_uv_sw_280_venus           k-terms of SO (bands 3-15), CO2 UV (bands
                              ./podman_socrates ./mk_uv_sw_280_venus
                              [first SO band] [last SO band]
 
+Shortwave spectral file, 250 bands, 0.175-5 microns
+---------------------------------------------------
+Bands 1-250 of the 280-band file; bands 136-250 have the edges of LW bands
+1-115 and use their line-by-line files. 12 gases (H2O with HDO folded in,
+CO2, SO2, N2, CO, OCS, H2S, HCl, HF, SO, S3, S4), H2O-H2O and CO2-CO2
+continua, five aerosol slots.
+env_sw_250_venus             paths, columns and band sets of the file; the
+                             UV absorber switch VENUS_UV_ABSORBER as for the
+                             280-band file, spectral file
+                             sp_sw_250_venus_<absorber>
+mk_sp_sw_250_venus_skel      skeleton: bands, gases, continua, aerosols
+mk_hitemp_split_sw_250_venus per-band line files of the SW-only bands, on the
+                             host: co2 bands 106-135 (filtered HITEMP 2024,
+                             250 cm-1 cut-off), h2o bands 30-135 (filtered
+                             HITEMP2010, HDO and D2O from HITRAN2020 at the
+                             Venus D/H): ./mk_hitemp_split_sw_250_venus co2|h2o
+mk_lbl_sw_250_venus          line absorption from those files, one band per
+                             run: CO2 Bezard chi renormalised, 250 cm-1; H2O
+                             25 cm-1, plinth removed and foreign continuum
+                             added from band 66:
+                             ./mk_lbl_sw_250_venus co2|h2o [first last]
+run_lbl_sw                   mk_lbl_sw_250_venus, one gas and band per job:
+                             ./podman_socrates ./run_lbl_sw <jobs> [gas ...]
+mk_k_sw_250_venus            line k-terms of one gas, solar weighted, one
+                             band per run, into $SP_DIR/k_sw250/, from the SW
+                             and LW -L files (H2O also writes per-band maps):
+                             ./mk_k_sw_250_venus <gas> [first last]
+run_k_sw                     mk_k_sw_250_venus for every gas and band, one
+                             gas and band per job: ./podman_socrates
+                             ./run_k_sw <jobs at once> [gas ...]
+mk_cont_sw_250_venus         continuum k-terms on pt_cont_100_800, solar
+                             weighted: CO2-CO2 from CO2-CO2_venus.cia (bands
+                             136-250), H2O self continuum per band (66-250):
+                             ./podman_socrates ./mk_cont_sw_250_venus
+mk_sp_sw_250_venus           assembles sp_sw_250_venus_<absorber> from the k
+                             files above, the UV and visible k files of the
+                             280-band build, and the .mon files of
+                             run_scatter, then sets each band's major gas
+                             with tidy_90:
+                             ./podman_socrates ./mk_sp_sw_250_venus
+
 Longwave spectral file, 314 bands, 1-1000 microns
 -------------------------------------------------
 env_lw_314_venus             paths for the LW file; line-by-line files in

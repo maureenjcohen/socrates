@@ -1,0 +1,132 @@
+#!/bin/bash
+# Line absorption for the bands of the 250-band SW file that are not shared
+# with the LW file, one -L file per band, with no k-term fit: the fit is made
+# from the -L files by mk_k_sw_250_venus. 0.01 cm-1 step.
+#   co2  bands 106-135 (0.7-1.0 um): filtered HITEMP 2024 from the files of
+#        mk_hitemp_split_sw_250_venus co2, self-broadened at CO2 fractions
+#        0.9 and 1.0, Bezard et al. (2011) chi renormalised per line (-lp 3),
+#        250 cm-1 cut-off, as LW bands 1-86 -> co2_lbl_sw<band>_ptVenus_bz250
+#   h2o  bands 30-135 (0.32-1.0 um): the files of mk_hitemp_split_sw_250_venus
+#        h2o, air-broadened, 25 cm-1 cut-off; from band 66 the CKD plinth is
+#        removed (-k) and the foreign continuum added (-x), as in the LW file
+#        -> h2o_lbl_sw<band>_ptVenus
+# Output in $VENUS_SW_WORK/lbl.
+#
+# Usage: ./podman_socrates ./mk_lbl_sw_250_venus co2|h2o [first last]
+# The optional band range is intersected with the gas's bands.
+# A band is complete when Ccorr_k has written its .done marker and its log
+# reports no error reading the line file; complete bands are skipped, and an
+# incomplete one is deleted and made again. A band whose split file is empty
+# gets a .nolines marker and no -L file, and the gas is left out of it.
+# A failed or skipped band does not stop the others. Exit status: 1 if a
+# Ccorr_k run failed, else 3 if a band was skipped for want of its line file,
+# else 5 if the range holds none of the gas's bands, else 0.
+
+if [ $RAD_BIN ] ; then
+  echo "Using code compiled in "$RAD_BIN
+else
+  echo "Path to code not set."
+  exit 1
+fi
+
+procs=${VENUS_SW_PROCS:-8}
+. ./env_sw_250_venus
+if [[ $VENUS_SW_WORK != /* ]] ; then
+  echo "VENUS_SW_WORK must be an absolute path"
+  exit 1
+fi
+
+gas=$1
+case "$gas" in
+  co2) range=$CO2_SW_LBL_BANDS ;;
+  h2o) range=$H2O_SW_LBL_BANDS
+       if [ ! -s ${CONT_H2O_FRN} ] ; then
+         echo "${CONT_H2O_FRN} not found or empty"
+         exit 1
+       fi ;;
+  *)   echo "Gas must be co2 or h2o" ; exit 1 ;;
+esac
+first=${2:-1}
+last=${3:-250}
+if (( first < 1 || last > 250 || first > last )) ; then
+  echo "Bands must satisfy 1 <= first <= last <= 250"
+  exit 1
+fi
+(( first < ${range%-*} )) && first=${range%-*}
+(( last > ${range#*-} )) && last=${range#*-}
+if (( first > last )) ; then
+  exit 5
+fi
+
+mkdir -p ${SW_DATA}
+./mk_sp_sw_250_venus_skel ${SKELFILE_SW250} > /dev/null || exit 1
+
+status=0
+echo "Generating ${gas} line absorption data"
+for ((i = first; i <= last; i++))
+do
+  if [ "$gas" = co2 ] ; then
+    lbl=$SW_DATA/co2_lbl_sw${i}_${PT_FILE}_bz250
+    line_file=$HITEMP_CO2_DIR/co2_sw${i}.par
+    opts="-c 25000.0 -lo 2 -sb ${GAS_DATA_DIR}/gas_fractions_09_10 -lp 3"
+  else
+    lbl=$SW_DATA/h2o_lbl_sw${i}_${PT_FILE}
+    line_file=$HITEMP_H2O_DIR/h2o_sw${i}.par
+    opts="-c 2500.0 -lo 1"
+    if (( i >= H2O_FRN_FIRST )) ; then
+      opts="$opts -k -x ${CONT_H2O_FRN}"
+    fi
+  fi
+  log=$SW_DATA/${gas}_lbl_sw${i}_log
+  if [ -e ${lbl}.done ] ; then
+    echo "Band ${i}: complete"
+    continue
+  fi
+  if [ -e ${lbl}.nolines ] ; then
+    echo "Band ${i}: no lines"
+    continue
+  fi
+  if [ ! -e ${line_file} ] ; then
+    echo "Band ${i}: skipped, ${line_file} not found"
+    status=3
+    continue
+  fi
+  # A split file is empty when no line passed the filter within reach of
+  # the band; the gas is then left out of the band.
+  if [ ! -s ${line_file} ] ; then
+    touch ${lbl}.nolines
+    echo "Band ${i}: no lines"
+    continue
+  fi
+  rm -f ${lbl}.nc $SW_DATA/${gas}_lbl_sw${i}_lm
+  # Ccorr_k runs in a directory of its own: the lock file that makes input
+  # errors fatal lives in the working directory, and a job that shared it
+  # with others would lose it when another job finished, then wait forever
+  # for input from a terminal on its first input error.
+  rundir=$SW_DATA/run/${gas}_sw${i}
+  mkdir -p ${rundir}
+  ( cd ${rundir} && \
+    Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} -D ${line_file} \
+    -R ${i} ${i} -i 1.0 ${opts} \
+    -s ${SKELFILE_SW250} -m $SW_DATA/${gas}_lbl_sw${i}_lm \
+    -L ${lbl}.nc \
+    -np $procs \
+    > ${log} 2>&1 )
+  # Ccorr_k stops reading a line file at a malformed line without reporting
+  # an error, and writes the .done marker regardless.
+  if grep -q "Error reading HITRAN file" ${log} ; then
+    rm -f ${lbl}.done
+  fi
+  if [ -e ${lbl}.done ] ; then
+    rm -rf ${rundir}
+    echo "Band ${i}: made from ${line_file}"
+  else
+    echo "Band ${i}: FAILED, see ${log}"
+    failed=1
+  fi
+done
+
+if [ -n "${failed:-}" ] ; then
+  exit 1
+fi
+exit $status

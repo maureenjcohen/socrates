@@ -1,0 +1,98 @@
+#!/bin/bash
+# Continuum k-terms for the 250-band SW file, weighted by the solar spectrum,
+# on pt_cont_100_800: CO2-CO2 CIA from the LW file's CO2-CO2_venus.cia over
+# bands 136-250 in one table, and the H2O self continuum, one table per band
+# 66-250 in K_SW_DIR. Each band's H2O self continuum is fitted on the k-term
+# map of that band's H2O line fit (mk_k_sw_250_venus h2o), so it is made only
+# once that fit has ended. Tables already made are kept, so rerunning fills in
+# the bands still missing. Exit status: 1 if a Ccorr_k run failed, else 3 if
+# some H2O bands wait for their line fit, else 0.
+#
+# Usage: ./podman_socrates ./mk_cont_sw_250_venus
+
+if [ $RAD_BIN ] ; then
+  echo "Using code compiled in "$RAD_BIN
+else
+  echo "Path to code not set."
+  exit 1
+fi
+
+procs=${VENUS_SW_PROCS:-8}
+. ./env_sw_250_venus
+mkdir -p ${K_SW_DIR}
+./mk_sp_sw_250_venus_skel ${SKELFILE_SW250} > /dev/null || exit 1
+
+status=0
+c_first=${CO2C_SW_BANDS%-*}
+c_last=${CO2C_SW_BANDS#*-}
+if [ -s $K_SW_DIR/co2-co2_sw_c ] ; then
+  echo "CO2-CO2 continuum: already made"
+elif [ ! -s ${CONT_CO2_CO2_VENUS} ] ; then
+  echo "CO2-CO2 continuum: ${CONT_CO2_CO2_VENUS} not found or empty"
+  status=1
+else
+  echo "CO2-CO2 continuum"
+  rm -f $K_SW_DIR/co2-co2_sw_c*
+  Ccorr_k -F ${CONT_PT_FILE} -CIA ${CONT_CO2_CO2_VENUS} \
+    -R ${c_first} ${c_last} -i 1.0 -ct 2 2 ${COL_CO2C} -t 5.0e-4 \
+    -k -s ${SKELFILE_SW250} +S ${SOLSPEC} -lk \
+    -o $K_SW_DIR/co2-co2_sw_c -m $K_SW_DIR/co2-co2_sw_cm \
+    -L $K_SW_DIR/co2-co2_sw_clbl.nc \
+    -np $procs > $K_SW_DIR/co2-co2_sw_clog 2>&1
+  if [ -s $K_SW_DIR/co2-co2_sw_c ] && \
+     grep -q 'corr_k : Execution ends' $K_SW_DIR/co2-co2_sw_clog && \
+     ! grep -q '\*\*\* Error' $K_SW_DIR/co2-co2_sw_clog ; then
+    echo "CO2-CO2 continuum: made"
+  else
+    echo "CO2-CO2 continuum: FAILED, see $K_SW_DIR/co2-co2_sw_clog"
+    status=1
+  fi
+fi
+
+waiting=0
+for ((i = H2O_FRN_FIRST; i <= 250; i++))
+do
+  out=${K_SW_DIR}/h2o-h2o_sw${i}_c
+  log=${K_SW_DIR}/h2o-h2o_sw${i}_clog
+  map=${K_SW_DIR}/h2o_sw${i}_l_map.nc
+  if [ -e ${K_SW_DIR}/h2o-h2o_sw${i}.done ] ; then
+    continue
+  fi
+  # The map is complete only once the H2O line fit of the band has ended.
+  if [ ! -e ${K_SW_DIR}/h2o_sw${i}.done ] || [ ! -s ${map} ] ; then
+    waiting=$((waiting + 1))
+    continue
+  fi
+  # Ccorr_k does not overwrite its NetCDF output.
+  rm -f ${out} ${out}.nc ${K_SW_DIR}/h2o-h2o_sw${i}_cm ${log} \
+        ${K_SW_DIR}/h2o-h2o_sw${i}_clbl.nc
+  # Ccorr_k runs in a directory of its own: the lock file that makes input
+  # errors fatal lives in the working directory, and a job that shared it
+  # with others would lose it when another job finished.
+  rundir=${K_SW_DIR}/run/h2o-h2o${i}
+  mkdir -p ${rundir}
+  ( cd ${rundir} && \
+    Ccorr_k -F ${CONT_PT_FILE} \
+    -R ${i} ${i} -i 1.0 -ct 1 1 ${COL_H2OC} -t 5.0e-4 \
+    -e ${CONT_H2O_S296} ${CONT_H2O_S260} \
+    -s ${SKELFILE_SW250} +S ${SOLSPEC} -lk \
+    -o ${out} -m ${K_SW_DIR}/h2o-h2o_sw${i}_cm \
+    -L ${K_SW_DIR}/h2o-h2o_sw${i}_clbl.nc \
+    -lw ${map} \
+    -np $procs > ${log} 2>&1 )
+  if [ -s ${out} ] && grep -q 'corr_k : Execution ends' ${log} \
+     && ! grep -q '\*\*\* Error' ${log} ; then
+    touch ${K_SW_DIR}/h2o-h2o_sw${i}.done
+    rm -rf ${rundir}
+  else
+    echo "H2O self continuum band ${i}: FAILED, see ${log}"
+    status=1
+  fi
+done
+if (( waiting > 0 )) ; then
+  echo "H2O self continuum: ${waiting} bands wait for their H2O line fit"
+  if [ $status -eq 0 ] ; then status=3 ; fi
+else
+  echo "H2O self continuum: all bands done"
+fi
+exit $status

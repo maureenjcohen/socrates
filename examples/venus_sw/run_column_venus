@@ -37,8 +37,10 @@ cp planet.nml "$run"/
 cd "$run"
 ln -s "$sp" sp
 ln -s "${sp}_k" sp_k
-Cl_run_cdf -N planet.nml -B venus -s sp -R 1 280 -S \
-  -r -g 4 -u -C 5 -ch 280 -a > l_run_cdf.log 2>&1
+# Every band of the file is run, each in its own output channel.
+nb=$(awk '/Number of spectral bands/ {print $NF; exit}' "$sp")
+Cl_run_cdf -N planet.nml -B venus -s sp -R 1 $nb -S \
+  -r -g 4 -u -C 5 -ch $nb -a > l_run_cdf.log 2>&1
 for ext in uflx dflx sflx vflx nflx hrts aflx t tl szen; do
   if [ ! -s "venus.$ext" ]; then echo "$ext: not written"; continue; fi
   Ccdf2cdl -o "new.$ext" "venus.$ext" > /dev/null

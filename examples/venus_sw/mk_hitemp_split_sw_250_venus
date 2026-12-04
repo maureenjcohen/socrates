@@ -1,0 +1,47 @@
+#!/bin/bash
+# Per-band line files for the bands of the 250-band SW file whose line-by-line
+# absorption is not shared with the LW file, on the host (python3 only):
+#   co2  SW bands 106-135 (0.7-1.0 um), filtered HITEMP 2024 CO2, for the
+#        250 cm-1 cut-off -> $HITEMP_CO2_DIR/co2_sw<band>.par
+#   h2o  SW bands 30-135 (0.32-1.0 um), filtered HITEMP2010 H2O with HDO and
+#        D2O from HITRAN2020 at 120 and 120^2 times the terrestrial
+#        abundance, for the 25 cm-1 cut-off -> $HITEMP_H2O_DIR/h2o_sw<band>.par
+# Each pass also writes split_summary_<prefix>.txt, the line counts per band.
+# The skeleton must exist first:
+#   ./podman_socrates ./mk_sp_sw_250_venus_skel <skeleton path>
+#
+# Usage: ./mk_hitemp_split_sw_250_venus co2|h2o
+
+set -e
+. ./env_sw_250_venus
+if [ ! -s "$SKELFILE_SW250" ] ; then
+  echo "No skeleton at $SKELFILE_SW250;"
+  echo "make it with ./podman_socrates ./mk_sp_sw_250_venus_skel $SKELFILE_SW250"
+  exit 1
+fi
+
+case "${1:-}" in
+  co2)
+    if [ ! -s "$HITEMP_CO2_ARCHIVE" ] ; then
+      echo "$HITEMP_CO2_ARCHIVE not found or empty"
+      exit 1
+    fi
+    python3 -I ./split_hitemp_co2 --prefix co2_sw "$HITEMP_CO2_ARCHIVE" \
+      ../../data/gases/parsum.dat "$SKELFILE_SW250" "$HITEMP_CO2_DIR" \
+      "${CO2_SW_LBL_BANDS}:250" ;;
+  h2o)
+    if ! ls "$HITEMP_H2O_ZIPDIR"/01_*_HITEMP2010.zip > /dev/null 2>&1 ; then
+      echo "No 01_*_HITEMP2010.zip files in $HITEMP_H2O_ZIPDIR"
+      exit 1
+    fi
+    if [ ! -s "$HITRAN_H2O" ] ; then
+      echo "$HITRAN_H2O not found or empty"
+      exit 1
+    fi
+    python3 -I ./split_hitemp_h2o --prefix h2o_sw --dh 120 "$HITEMP_H2O_ZIPDIR" \
+      "$HITRAN_H2O" ../../data/gases/parsum.dat "$SKELFILE_SW250" \
+      "$HITEMP_H2O_DIR" "${H2O_SW_LBL_BANDS}:25" ;;
+  *)
+    echo "Usage: $0 co2|h2o"
+    exit 1 ;;
+esac

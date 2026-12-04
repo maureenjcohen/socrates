@@ -1,0 +1,29 @@
+#!/bin/bash
+# The line-by-line files of mk_lbl_sw_250_venus, one gas and band per job,
+# several jobs at a time. A job skips a band that is already complete and
+# remakes one left incomplete, so rerunning completes an interrupted set.
+# Usage: ./podman_socrates ./run_lbl_sw <jobs at once> [gas ...]
+# Gases default to co2 h2o.
+# Threads per job: VENUS_SW_PROCS, default 8.
+# Exits non-zero if any band failed.
+set -eu
+njobs=$1
+shift
+gases=${*:-co2 h2o}
+if (( njobs < 1 )) ; then
+  echo "Need jobs >= 1"
+  exit 1
+fi
+export VENUS_SW_PROCS=${VENUS_SW_PROCS:-8}
+. ./env_sw_250_venus
+./mk_sp_sw_250_venus_skel "$SKELFILE_SW250" > /dev/null
+
+for g in $gases; do
+  for b in $(seq 1 250); do echo "./mk_lbl_sw_250_venus $g $b $b"; done
+done \
+| xargs -P "$njobs" -I{} sh -c '{} > /dev/null 2>&1; case $? in
+    0) echo "done: {}" ;;
+    3) echo "skipped, line file missing: {}" ;;
+    5) ;;
+    *) echo "FAILED: {}"; exit 1 ;;
+  esac'
