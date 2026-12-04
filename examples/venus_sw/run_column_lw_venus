@@ -19,6 +19,9 @@
 #   LW_TWO_STREAM   two-stream approximation (Cl_run_cdf -t), 12 by default:
 #                   Elsasser's diffusivity, as LFRic uses
 #   LW_NO_H2SO4     when set to 1, H2SO4 vapour is left out
+#   LW_NO_CLOUD     when set to 1, the cloud is left out
+#   LW_NO_CONTINUUM when set to 1, the H2O-H2O and CO2-CO2 continua are left
+#                   out
 # Output: VENUS_SW_WORK/column_lw/<tag>/ holds the inputs, the l_run_cdf
 # log, the output as CDL text (new.<ext>: uflx, dflx, nflx, hrts per band and
 # in total), and the temperatures of the run (new.t, new.tl, new.tstar).
@@ -33,6 +36,10 @@ sp=${2:-$SPECFILE_LW}
 emissivity=${3:-0.8}
 overlap=${LW_GAS_OVERLAP:-4}
 two_stream=${LW_TWO_STREAM:-12}
+cloud_flag=-a
+continuum_flag=-u
+[ "${LW_NO_CLOUD:-0}" = 1 ] && cloud_flag=
+[ "${LW_NO_CONTINUUM:-0}" = 1 ] && continuum_flag=
 if [ ! -s "$sp" ] || [ ! -s "${sp}_k" ] ; then
   echo "Spectral file $sp or its _k file not found"
   exit 1
@@ -81,9 +88,12 @@ surface_emissivity $emissivity
 gas_overlap $overlap
 two_stream $two_stream
 h2so4_vapour $([ "${LW_NO_H2SO4:-0}" = 1 ] && echo no || echo yes)
+cloud $([ -n "$cloud_flag" ] && echo yes || echo no)
+continua $([ -n "$continuum_flag" ] && echo yes || echo no)
 EOF
 Cl_run_cdf -N planet.nml -B venus -s sp -R 1 "$n_band" -I \
-  -g "$overlap" -u -a -C 5 -t "$two_stream" -ch "$n_band" \
+  -g "$overlap" $continuum_flag $cloud_flag -C 5 -t "$two_stream" \
+  -ch "$n_band" \
   > l_run_cdf.log 2>&1
 if grep -q '\*\*\* Error' l_run_cdf.log ; then
   echo "l_run_cdf reported an error: see $run/l_run_cdf.log"

@@ -21,6 +21,8 @@
 #                     H2SO4 cross-section and CO2-CO2 CIA files (optional;
 #                     defaults in env_lw_314_venus); must lie under
 #                     VENUS_SW_WORK, which is mounted
+#   LW_GAS_OVERLAP, LW_TWO_STREAM, LW_NO_H2SO4, LW_NO_CLOUD, LW_NO_CONTINUUM
+#                     options of run_column_lw_venus (optional)
 #   CONTAINER_ENGINE  podman (default) or docker
 #   LFRIC_DEV_IMAGE   image name (default docker.io/maureenjcohen/lfric_dev:amd64)
 
@@ -66,6 +68,11 @@ exec "$engine" run --rm "${tty[@]}" --hostname lfric_dev --ulimit stack=-1 \
   -e HITEMP_H2O_DIR="$h2o_dir" \
   -e H2SO4_XSC="${H2SO4_XSC:-}" \
   -e CONT_CO2_CO2_VENUS="${CONT_CO2_CO2_VENUS:-}" \
+  -e LW_GAS_OVERLAP="${LW_GAS_OVERLAP:-}" \
+  -e LW_TWO_STREAM="${LW_TWO_STREAM:-}" \
+  -e LW_NO_H2SO4="${LW_NO_H2SO4:-}" \
+  -e LW_NO_CLOUD="${LW_NO_CLOUD:-}" \
+  -e LW_NO_CONTINUUM="${LW_NO_CONTINUUM:-}" \
   -v "$rad_dir:$rad_dir" -v "$VENUS_SW_WORK:$VENUS_SW_WORK" \
   -v "$LINE_DATA_DIR:$LINE_DATA_DIR:ro" "${extra[@]}" \
   -w "$here" "$image" "${cmd[@]}"
