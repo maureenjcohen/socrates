@@ -60,15 +60,7 @@ do
     profile="-lp 3" ; cutoff=25000.0 ; tag=bz250 ; prefix=co2_lw
   else
     cutoff=$CO2_LW_CUTOFF ; tag=$CO2_LW_TAG ; prefix=$CO2_LW_PREFIX
-    if [ "$CO2_LW_CHI" = ph ] ; then
-      profile="-lp 2"
-    elif (( i <= 98 )) ; then
-      profile="-lp 6"
-    elif (( i <= 165 )) ; then
-      profile="-lp 5"
-    else
-      profile="-lp 4"
-    fi
+    profile="-lp $(co2_lw_lp ${i})"
   fi
   lbl=$LW_DATA/co2_lbl_lw${i}_${PT_FILE}_${tag}
   if [ -e ${lbl}.done ] ; then

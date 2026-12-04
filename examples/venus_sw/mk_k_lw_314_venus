@@ -4,7 +4,8 @@
 # each p-T point (+p), binned fit to tolerance 5.0e-4 (-b), look-up table
 # scaling (-lk), with the maximum column COL_MASS_K_<gas>.
 #   co2    bands 1-314, self-broadened (-sb), -L files of
-#          mk_co2_lbl_lw_314_venus (*_bz250 for 1-86, *_ph100 for 87-314)
+#          mk_co2_lbl_lw_314_venus (*_bz250 for 1-86; for 87-314 the tag
+#          set by CO2_LW_CHI, with output named by CO2_LW_PREFIX)
 #   h2o    bands 1-314, -L files of mk_h2o_lbl_lw_314_venus; each band also
 #          writes its k-term map, h2o_lw<band>_l_map.nc, on which the H2O
 #          self continuum of that band is fitted
@@ -18,7 +19,8 @@
 #
 # Output in $SP_DIR/k_lw/: <gas>_lw<band>_l (k-terms for prep_spec),
 # <gas>_lw<band>_lm (monitor), <gas>_lw<band>_log, and a <gas>_lw<band>.done
-# marker once the run has ended without error.
+# marker once the run has ended without error. For CO2 in bands 87-314 the
+# stem <gas>_lw is CO2_LW_PREFIX.
 #
 # Usage: ./mk_k_lw_314_venus <gas> [first last]
 # The optional band range is intersected with the gas's bands.
@@ -84,7 +86,8 @@ lbl_file () {
       if (( i <= 86 )) ; then
         lbl=$LW_DATA/co2_lbl_lw${i}_${PT_FILE}_bz250 ; extra="-lp 3"
       else
-        lbl=$LW_DATA/co2_lbl_lw${i}_${PT_FILE}_ph100 ; extra="-lp 2"
+        lbl=$LW_DATA/co2_lbl_lw${i}_${PT_FILE}_${CO2_LW_TAG}
+        extra="-lp $(co2_lw_lp ${i})"
       fi
       extra="-sb ${GAS_DATA_DIR}/gas_fractions_09_10 ${extra}"
       lbl=${lbl}.nc ;;
@@ -116,9 +119,13 @@ do
     continue
   fi
   selected=1
-  out=$K_DIR/${gas}_lw${i}_l
-  log=$K_DIR/${gas}_lw${i}_log
-  if [ -e $K_DIR/${gas}_lw${i}.done ] ; then
+  stem=${gas}_lw${i}
+  if [ "$gas" = co2 ] && (( i >= 87 )) ; then
+    stem=${CO2_LW_PREFIX}${i}
+  fi
+  out=$K_DIR/${stem}_l
+  log=$K_DIR/${stem}_log
+  if [ -e $K_DIR/${stem}.done ] ; then
     echo "Band ${i}: complete"
     continue
   fi
@@ -134,25 +141,25 @@ do
     continue
   fi
   # Ccorr_k does not overwrite its NetCDF output or the map.
-  rm -f ${out} ${out}.nc $K_DIR/${gas}_lw${i}_lm ${log} \
-        $K_DIR/${gas}_lw${i}_l_map.nc
+  rm -f ${out} ${out}.nc $K_DIR/${stem}_lm ${log} \
+        $K_DIR/${stem}_l_map.nc
   # Ccorr_k runs in a directory of its own: the lock file that makes input
   # errors fatal lives in the working directory, and a job that shared it
   # with others would lose it when another job finished, then wait forever
   # for input from a terminal on its first input error.
-  rundir=$K_DIR/run/${gas}${i}
+  rundir=$K_DIR/run/${stem}
   mkdir -p ${rundir}
   ( cd ${rundir} && \
     Ccorr_k -F ${GAS_DATA_DIR}/${PT_FILE} \
     -R ${i} ${i} -l ${index} ${col} -b 5.0e-4 ${extra} \
     -s ${SKELFILE_LW} +p -lk \
-    -o ${out} -m $K_DIR/${gas}_lw${i}_lm \
+    -o ${out} -m $K_DIR/${stem}_lm \
     -L ${lbl} \
     -np $procs \
     > ${log} 2>&1 )
   if [ -s ${out} ] && grep -q 'corr_k : Execution ends' ${log} \
      && ! grep -q '\*\*\* Error' ${log} ; then
-    touch $K_DIR/${gas}_lw${i}.done
+    touch $K_DIR/${stem}.done
     rm -rf ${rundir}
     echo "Band ${i}: made from ${lbl}"
   else

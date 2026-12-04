@@ -24,6 +24,8 @@
 # With CLOUD_LW_VARIANT set (e.g. kpw), the cloud optics come from
 # $SP_DIR/cloud_lw_<variant>/ (run_scatter_lw with the same setting) and the
 # output is SPECFILE_LW_<variant>; everything else is as for the reference.
+# With CO2_LW_CHI=tr, CO2 in bands 87-314 comes from the k files named by
+# CO2_LW_PREFIX, and _tr120 is appended to the output name.
 
 set -eu
 cd "$(dirname "$0")"
@@ -32,6 +34,9 @@ echo -n 'Started mk_sp_lw_314_venus: '; date
 variant=${CLOUD_LW_VARIANT:-}
 sfx=${variant:+_$variant}
 CLOUD_LW_DIR="$SP_DIR/cloud_lw$sfx"
+if [ "$CO2_LW_CHI" = tr ] ; then
+  sfx="_${CO2_LW_TAG}${sfx}"
+fi
 SPECFILE_LW="$SPECFILE_LW$sfx"
 
 ./mk_sp_lw_314_venus_skel "$SKELFILE_LW" > /dev/null
@@ -41,6 +46,15 @@ need () {
   if [ ! -s "$1" ] ; then
     echo "Missing $1: make it with $2"
     missing=1
+  fi
+}
+
+# Stem of the k files of gas $1 in band $2, as mk_k_lw_314_venus names them.
+k_stem () {
+  if [ "$1" = co2 ] && (( $2 >= 87 )) ; then
+    echo "${CO2_LW_PREFIX}$2"
+  else
+    echo "${1}_lw$2"
   fi
 }
 
@@ -60,8 +74,8 @@ for g in $gases ; do
     then
       continue
     fi
-    if [ ! -e "$K_LW_DIR/${g}_lw${i}.done" ] ; then
-      echo "Missing $K_LW_DIR/${g}_lw${i}.done: make it with run_k_lw"
+    if [ ! -e "$K_LW_DIR/$(k_stem $g $i).done" ] ; then
+      echo "Missing $K_LW_DIR/$(k_stem $g $i).done: make it with run_k_lw"
       missing=1
     fi
   done
@@ -83,8 +97,8 @@ fi
 echo 'Concatenating per-band k files'
 for g in $gases ; do
   for i in $(gas_bands $g) ; do
-    if [ -e "$K_LW_DIR/${g}_lw${i}.done" ] ; then
-      cat "$K_LW_DIR/${g}_lw${i}_l"
+    if [ -e "$K_LW_DIR/$(k_stem $g $i).done" ] ; then
+      cat "$K_LW_DIR/$(k_stem $g $i)_l"
     fi
   done > "$K_LW_DIR/${g}_lw_all_l"
 done

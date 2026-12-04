@@ -87,13 +87,29 @@ CO2_HITEMP_BANDS="91-105 111-113 136-175 226-235 266-314"
 #       (-lp 6) for bands 87-98 (3030-3704 cm-1), nu3 (-lp 5) for bands 99-165
 #       (1500-3030 cm-1), nu2 (-lp 4) for bands 166-314 (10-1500 cm-1); -L
 #       files *_tr120, HITEMP lines from co2_tr120_lw<band>.par.
-# Bands 1-86 take the Bezard chi either way.
+# Bands 1-86 take the Bezard chi either way. CO2_LW_PREFIX names both the
+# HITEMP line files and the CO2 k files of bands 87-314, so the two line
+# shapes keep separate k files and .done markers; with tr the assembled
+# spectral file is SPECFILE_LW_tr120.
 CO2_LW_CHI="${CO2_LW_CHI:-ph}"
 case $CO2_LW_CHI in
   ph) CO2_LW_TAG=ph100 ; CO2_LW_CUTOFF=10000.0 ; CO2_LW_PREFIX=co2_lw ;;
   tr) CO2_LW_TAG=tr120 ; CO2_LW_CUTOFF=12000.0 ; CO2_LW_PREFIX=co2_tr120_lw ;;
   *) echo "CO2_LW_CHI must be ph or tr" ; exit 1 ;;
 esac
+
+# Ccorr_k -lp option for CO2 in LW band $1 (87-314), set by CO2_LW_CHI.
+co2_lw_lp () {
+  if [ "$CO2_LW_CHI" = ph ] ; then
+    echo 2
+  elif (( $1 <= 98 )) ; then
+    echo 6
+  elif (( $1 <= 165 )) ; then
+    echo 5
+  else
+    echo 4
+  fi
+}
 
 # Continua, tabulated on 100-800 K so neither is held at an edge value over
 # Venus temperatures. CO2-CO2_venus.cia is made by mk_cia_co2_venus and kept
