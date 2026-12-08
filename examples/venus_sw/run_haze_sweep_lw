@@ -1,0 +1,38 @@
+#!/bin/bash
+# LW column sensitivity to a grey near-surface haze. For each single-
+# scattering albedo omega, in turn:
+#   mk_sp_lw_314_venus   SPECFILE_LW_haze_w<omega>_g<g>, the reference file
+#                        with the grey aerosol of mk_grey_avg in the
+#                        dust-like slot (asymmetry HAZE_LW_G, 0 by default);
+#   run_column_lw_venus  a column on it without haze, which must match the
+#                        reference file's column, and one per optical depth
+#                        and top height (mk_haze_column), atmosphere
+#                        VENUS_ATM (vira by default).
+# Tags <atm>_haze_w<omega>_none and <atm>_haze_w<omega>_t<tau>_z<top>, with
+# the decimal point dropped (w05 for 0.5, t01 for 0.1).
+# Steps run one after another: the assembly and the column runs write files
+# of fixed name.
+# Usage: ./podman_socrates ./run_haze_sweep_lw [omega ...]
+# Albedos default to 0 0.5 1. Optical depths HAZE_TAUS (default
+# 0.1 0.5 1 5) and top heights in km HAZE_TOPS (default 1 3 10).
+set -eu
+cd "$(dirname "$0")"
+. ./env_lw_314_venus
+omegas=${*:-0 0.5 1}
+taus=${HAZE_TAUS:-0.1 0.5 1 5}
+tops=${HAZE_TOPS:-1 3 10}
+g=${HAZE_LW_G:-0}
+atm=${VENUS_ATM:-vira}
+for w in $omegas ; do
+  echo "== omega $w"
+  HAZE_LW_OMEGA=$w HAZE_LW_G=$g ./mk_sp_lw_314_venus
+  sp=${SPECFILE_LW}_haze_w${w}_g${g}
+  wt=w${w/./}
+  VENUS_ATM=$atm ./run_column_lw_venus "${atm}_haze_${wt}_none" "$sp"
+  for t in $taus ; do
+    for z in $tops ; do
+      LW_HAZE_TAU=$t LW_HAZE_TOP=$z VENUS_ATM=$atm \
+        ./run_column_lw_venus "${atm}_haze_${wt}_t${t/./}_z${z/./}" "$sp"
+    done
+  done
+done

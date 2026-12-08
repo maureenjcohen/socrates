@@ -8,6 +8,10 @@ else
 fi
 
 skelfile=$1
+# With a second argument "haze", a fifth aerosol, dust-like (2), holds the
+# grey near-surface haze of mk_grey_avg.
+aerosols="3 4 5 6"
+[ "${2:-}" = haze ] && aerosols="3 4 5 6 2"
 if [ ! -s ${skelfile} ] ; then
 mkdir -p "$(dirname "${skelfile}")"
 
@@ -19,7 +23,8 @@ mkdir -p "$(dirname "${skelfile}")"
 # 9 gases: H2O (1), CO2 (2), SO2 (9), CO (5), OCS (25), H2S (36), HCl (51), HF (52),
 #   H2SO4 (114)
 # 2 CIA: H2O-H2O, CO2-CO2
-# 4 aerosol, the cloud modes: oceanic (3) soot (4), ash (5), sulphuric acid (6)
+# 4 aerosol, the cloud modes: oceanic (3) soot (4), ash (5), sulphuric acid (6),
+#   and with "haze" a fifth, dust-like (2)
 prep_spec << EOF > ${skelfile}_log 2>&1
 ${skelfile}
 314
@@ -36,11 +41,8 @@ ${skelfile}
 2
 1 1
 2 2
-4
-3
-4
-5
-6
+$(echo $aerosols | wc -w)
+$(printf '%s\n' $aerosols)
 r
 u 1.0   1.2  0.01
 u 1.2   2.4  0.02

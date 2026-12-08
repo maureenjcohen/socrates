@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Writes the band-averaged optics of a grey test aerosol, in the .avg
+layout that prep_spec reads in block 11 (file type 8, dry aerosol), for the
+dust-like aerosol type (component 2).
+
+Every band has the same mass extinction, 1 m2 kg-1, split into absorption
+(1 - omega) and scattering (omega), and the same asymmetry g. With a unit
+mass extinction, the column mass of the aerosol in kg m-2 is its optical
+depth in every band.
+
+prep_spec divides the absorption and scattering (m-1) by the volume
+fraction and by the type's conventional density, 1000 kg m-3. The volume
+fraction is written as 1e-3, so the coefficients below are the mass
+coefficients in m2 kg-1. The number density and characteristic dimension in
+the header are not read for a dry aerosol.
+
+Usage: mk_grey_avg <omega> <g> <output file> [number of bands, 314]
+Runs on the host or in the container; needs only the Python 3 standard
+library.
+"""
+import sys
+
+VOLUME_FRACTION = 1.0e-3
+DUST_LIKE = 2
+
+
+def main():
+    if len(sys.argv) not in (4, 5):
+        sys.exit(__doc__)
+    omega = float(sys.argv[1])
+    g = float(sys.argv[2])
+    out = sys.argv[3]
+    n_band = int(sys.argv[4]) if len(sys.argv) == 5 else 314
+    if not 0.0 <= omega <= 1.0:
+        sys.exit('omega must lie in [0, 1]')
+    if not -1.0 < g < 1.0:
+        sys.exit('g must lie in (-1, 1)')
+    k_abs = 1.0 - omega
+    k_scat = omega
+    lines = [
+        '*FILE TYPE =     8',
+        '',
+        'Scattering properties averaged across each band',
+        '',
+        '   Block =     1',
+        '   Type of scatterer =     1   Aerosol             ',
+        '   Index of component = %5d   Dust-like           ' % DUST_LIKE,
+        '',
+        '   Number density   =  1.00000E+00 m-3:',
+        '   Character. Dim.  =  1.00000E-06 m:',
+        '   Volume fraction  =  %.5E' % VOLUME_FRACTION,
+        '',
+        'Band        Absorption          Scattering          Phase fnc.',
+        '              (m-1)               (m-1)   ',
+    ]
+    for b in range(1, n_band + 1):
+        lines.append('%5d    %16.9E    %16.9E    %16.9E'
+                     % (b, k_abs, k_scat, g))
+        lines.append('')
+    lines += ['', '', '']
+    with open(out, 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+if __name__ == '__main__':
+    main()

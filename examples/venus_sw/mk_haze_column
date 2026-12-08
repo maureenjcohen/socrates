@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Writes the mass mixing ratio profile of the grey near-surface haze, the
+column input venus.dust (CDL text), for a spectral file built with
+HAZE_LW_OMEGA (mk_sp_lw_314_venus).
+
+The haze has a uniform mass mixing ratio from the surface to a top height
+and none above. The grey aerosol has a mass extinction of 1 m2 kg-1 in every
+band (mk_grey_avg), so its column mass in kg m-2 is its optical depth; the
+mixing ratio is set to give the requested optical depth. A layer that the
+top height cuts takes the part of its mass below the top, so the optical
+depth does not jump with the grid.
+
+Heights come from hydrostatic balance on the temperatures of the column's
+atmosphere file, venus_atm_<VENUS_ATM>_so2.raw (VENUS_ATM is obs when
+unset), as in mk_haus_cloud.
+
+Usage: mk_haze_column <optical depth> <top height, km> <output CDL file>
+Needs only the Python 3 standard library.
+"""
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ATM_NAME = os.environ.get('VENUS_ATM') or 'obs'
+ATM_FILE = os.path.join(HERE, 'venus_atm_%s_so2.raw' % ATM_NAME)
+# Existing profile file supplying the pressure grid and header layout.
+TEMPLATE = os.path.join(HERE, 'venus_mode2.sulph')
+
+GRAV = 8.87          # m s-2, as planet.nml
+R_GAS = 191.354      # J kg-1 K-1, as planet.nml
+K_EXT = 1.0          # m2 kg-1, the grey aerosol of mk_grey_avg
+
+
+def read_atm(path):
+    """Layer p, T (first block) and level p (TLEV block), top first."""
+    blocks, cur = [], None
+    with open(path) as f:
+        for line in f:
+            s = line.split()
+            if not s:
+                continue
+            if s[0] == '*PROFILE':
+                cur = {'head': None, 'rows': []}
+                blocks.append(cur)
+            elif s[0] == '*END':
+                cur = None
+            elif cur is not None and cur['head'] is None:
+                cur['head'] = s
+            elif cur is not None:
+                cur['rows'].append([float(x) for x in s[:2]])
+    lay = blocks[0]['rows']
+    lev = next(b for b in blocks if b['head'][1].startswith('TLEV'))['rows']
+    return [r[0] for r in lay], [r[1] for r in lay], [r[0] for r in lev]
+
+
+def template_plev(template):
+    with open(template) as f:
+        text = f.read()
+    block = text.split('data:', 1)[1].split('plev =', 1)[1].split(';')[0]
+    return [float(x) for x in block.replace(',', ' ').split()]
+
+
+def fmt(x):
+    """Fortran-style 0.dddddddE+ee, as in the existing CDL files."""
+    if x == 0.0:
+        return '0.000000E+00'
+    e = math.floor(math.log10(abs(x))) + 1
+    m = x / 10.0 ** e
+    if round(abs(m), 6) >= 1.0:
+        m /= 10.0
+        e += 1
+    return '%.6fE%+03d' % (m, e)
+
+
+def write_cdl(path, values):
+    """Copies the template header and pressure grid; writes the dust
+    variable."""
+    with open(TEMPLATE) as f:
+        text = f.read()
+    head, _, _ = text.partition('            sulph =')
+    head = head.replace('venus.sulph', 'venus.dust')
+    head = head.replace('float sulph(', 'float dust(')
+    head = head.replace('sulph:units', 'dust:units')
+    head = head.replace('sulph:title = "Sulphuric Acid"',
+                        'dust:title = "Dust"')
+    lines = []
+    for i in range(0, len(values), 4):
+        chunk = ', '.join(fmt(v) for v in values[i:i + 4])
+        end = ';' if i + 4 >= len(values) else ','
+        lead = '            dust =  ' if i == 0 else ' ' * 20
+        lines.append(lead + chunk + end)
+    with open(path, 'w') as f:
+        f.write(head + '\n'.join(lines) + '\n\n}\n')
+
+
+def main():
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    tau = float(sys.argv[1])
+    z_top = float(sys.argv[2])
+    out = sys.argv[3]
+    if tau < 0.0 or z_top <= 0.0:
+        sys.exit('The optical depth must be >= 0 and the top height > 0')
+    p_lay, t_lay, p_lev = read_atm(ATM_FILE)
+    if len(template_plev(TEMPLATE)) != len(p_lay) \
+            or len(p_lev) != len(p_lay) + 1:
+        sys.exit('Level counts of %s and %s do not match'
+                 % (TEMPLATE, ATM_FILE))
+    n = len(p_lay)
+    # Fraction of each layer's mass below the top height, integrating up
+    # from the surface with each layer's temperature.
+    frac = [0.0] * n
+    z_lo = 0.0
+    for i in range(n - 1, -1, -1):
+        h = R_GAS * t_lay[i] / GRAV / 1000.0
+        z_hi = z_lo + h * math.log(p_lev[i + 1] / p_lev[i])
+        if z_hi <= z_top:
+            frac[i] = 1.0
+        elif z_lo < z_top:
+            p_top = p_lev[i + 1] * math.exp(-(z_top - z_lo) / h)
+            frac[i] = (p_lev[i + 1] - p_top) / (p_lev[i + 1] - p_lev[i])
+        z_lo = z_hi
+    if z_top > z_lo:
+        sys.exit('The top height is above the top of the column')
+    dmass = [(p_lev[i + 1] - p_lev[i]) / GRAV for i in range(n)]
+    col_air = sum(f * dm for f, dm in zip(frac, dmass))
+    q_haze = tau / (K_EXT * col_air)
+    q = [q_haze * f for f in frac]
+    write_cdl(out, q)
+    tau_out = K_EXT * sum(qk * dm for qk, dm in zip(q, dmass))
+    print('Haze 0-%.2f km on %s: mixing ratio %.4e kg/kg, %d layers, '
+          'optical depth %.4g' % (z_top, ATM_NAME, q_haze,
+                                  sum(1 for f in frac if f > 0.0), tau_out))
+
+
+if __name__ == '__main__':
+    main()

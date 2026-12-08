@@ -29,6 +29,13 @@
 # With CIA_LW_VARIANT set, the CO2-CO2 continuum comes from CO2C_LW of that
 # variant (mk_cont_lw_314_venus with the same setting), and _<variant> is
 # appended to the output name.
+# With HAZE_LW_OMEGA set (a single-scattering albedo in [0, 1]), a grey
+# test aerosol is added in the dust-like slot: mass extinction 1 m2 kg-1 in
+# every band, single-scattering albedo HAZE_LW_OMEGA, asymmetry HAZE_LW_G
+# (0 by default), written by mk_grey_avg to $SP_DIR/haze_lw/. The skeleton
+# is SKELFILE_LW_haze, and _haze_w<omega>_g<g> is appended to the output
+# name. The haze's amount comes from the column's venus.dust profile
+# (mk_haze_column); a column without one has no haze.
 
 set -eu
 cd "$(dirname "$0")"
@@ -41,8 +48,23 @@ if [ "$CO2_LW_CHI" = tr ] ; then
   sfx="_${CO2_LW_TAG}${sfx}"
 fi
 SPECFILE_LW="$SPECFILE_LW$sfx$CIA_LW_SFX"
+haze_omega=${HAZE_LW_OMEGA:-}
+skelfile=$SKELFILE_LW
+# prep_spec answers that add the haze optics after the cloud modes; empty
+# without a haze, so the reference build is unchanged.
+haze_block=
+if [ -n "$haze_omega" ] ; then
+  haze_g=${HAZE_LW_G:-0}
+  haze_tag="haze_w${haze_omega}_g${haze_g}"
+  HAZE_AVG="$SP_DIR/haze_lw/${haze_tag}.avg"
+  skelfile="${SKELFILE_LW}_haze"
+  SPECFILE_LW="${SPECFILE_LW}_${haze_tag}"
+  mkdir -p "$SP_DIR/haze_lw"
+  python3 -I ./mk_grey_avg "$haze_omega" "$haze_g" "$HAZE_AVG"
+  haze_block=$'11\n'"$HAZE_AVG"$'\n'
+fi
 
-./mk_sp_lw_314_venus_skel "$SKELFILE_LW" > /dev/null
+./mk_sp_lw_314_venus_skel "$skelfile" ${haze_omega:+haze} > /dev/null
 
 missing=0
 need () {
@@ -114,7 +136,7 @@ echo 'Constructing spectral file'
 # below do not allow for.
 rm -f "$SPECFILE_LW" "${SPECFILE_LW}_k"
 prep_spec << EOF > "${SPECFILE_LW}_log" 2>&1
-$SKELFILE_LW
+$skelfile
 n
 $SPECFILE_LW
 6
@@ -164,7 +186,7 @@ $CLOUD_LW_DIR/ash_lw_314_venus.avg
 11
 y
 $CLOUD_LW_DIR/sulphuric_lw_314_venus.avg
--1
+${haze_block}-1
 EOF
 
 if [ ! -s "$SPECFILE_LW" ] || [ ! -s "${SPECFILE_LW}_k" ] ; then
