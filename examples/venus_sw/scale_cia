@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Writes a copy of a CIA file with the absorption multiplied by a factor
+inside one wavenumber range.
+
+Every data point with wavenumber in [nu_min, nu_max] cm-1, in every block,
+is multiplied by the factor; all other lines are copied unchanged. Values are
+written as fix_cia_layout writes them, in the fixed columns Ccorr_k reads
+(f10.4,1x,e10.3), and the output is read back in those columns and checked.
+Block headers are copied unchanged: their maximum-value field is not used by
+Ccorr_k, so it keeps the unscaled value.
+
+Usage: scale_cia <input .cia> <output .cia> <nu_min> <nu_max> <factor>
+"""
+import sys
+
+HEADER_MIN_LENGTH = 40      # data lines are shorter than this
+NU_COLS = slice(0, 10)      # f10.4 wavenumber field
+VAL_COLS = slice(11, 21)    # e10.3 value field, after 1x
+
+
+def main():
+    if len(sys.argv) != 6:
+        sys.exit(__doc__)
+    nu_min, nu_max, factor = (float(x) for x in sys.argv[3:6])
+    if nu_min >= nu_max or factor < 0.0:
+        sys.exit("Need nu_min < nu_max and factor >= 0")
+    with open(sys.argv[1]) as f:
+        lines_in = f.readlines()
+    lines_out = []
+    n_scaled = 0
+    for line in lines_in:
+        if len(line) > HEADER_MIN_LENGTH:
+            lines_out.append(line)
+            continue
+        nu = float(line[NU_COLS])
+        if nu_min <= nu <= nu_max:
+            val = float(line[VAL_COLS]) * factor
+            text = f"{val:10.4E}" if val >= 0.0 else f"{val:10.3E}"
+            line = f"{line[NU_COLS]} {text}\n"
+            n_scaled += 1
+        lines_out.append(line)
+    for a, b in zip(lines_in, lines_out):
+        if len(a) > HEADER_MIN_LENGTH:
+            continue
+        nu = float(a[NU_COLS])
+        want = float(a[VAL_COLS])
+        if nu_min <= nu <= nu_max:
+            want *= factor
+        got = float(b[VAL_COLS])
+        if float(b[NU_COLS]) != nu or abs(got - want) > 5.0e-4 * abs(want):
+            sys.exit(f"Line does not read back correctly:\n{a}{b}")
+    if n_scaled == 0:
+        sys.exit(f"No data points in {nu_min}-{nu_max} cm-1")
+    with open(sys.argv[2], "w") as f:
+        f.writelines(lines_out)
+    print(f"Scaled {n_scaled} points in {nu_min}-{nu_max} cm-1"
+          f" by {factor}; all read back correctly")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,13 @@
+#!/bin/bash
+# LW column on the VIRA atmosphere with the surface warmer or colder than
+# the air at the surface, one run_column_lw_venus run per offset, in turn
+# (runs share this directory while they set up, so they cannot overlap).
+# Tags vira_ts<offset>, with m for a negative offset (vira_tsm2).
+# Usage: ./podman_socrates ./run_tsurf_sweep_lw [offset in K ...]
+# Offsets default to -2 1 2 5 10.
+set -eu
+cd "$(dirname "$0")"
+offsets=${*:--2 1 2 5 10}
+for d in $offsets ; do
+  LW_TSURF_OFFSET=$d VENUS_ATM=vira ./run_column_lw_venus "vira_ts${d/-/m}"
+done

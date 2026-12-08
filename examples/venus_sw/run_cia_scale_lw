@@ -1,0 +1,41 @@
+#!/bin/bash
+# LW column sensitivity to the CO2-CO2 CIA in the two windows that carry most
+# of the deep atmosphere's escaping flux. For each window and factor, in turn:
+#   scale_cia            CO2-CO2_venus_<variant>.cia, the CIA multiplied by
+#                        the factor inside the window;
+#   mk_cont_lw_314_venus its continuum k-terms (kept if already made);
+#   mk_sp_lw_314_venus   SPECFILE_LW_<variant>, otherwise the reference file;
+#   run_column_lw_venus  the VIRA column on it, tag vira_<variant>.
+# Windows, on band edges of the LW file:
+#   w23  2.0-2.6 um, 3846.1538-5000.0 cm-1 (bands 61-84)
+#   w34  3.0-4.2 um, 2380.9524-3333.3333 cm-1 (bands 93-107)
+# Variants cia_<window>x<factor>, with 05 for 0.5. Steps run one after
+# another: the assembly and the column runs write files of fixed name.
+# Usage: ./podman_socrates ./run_cia_scale_lw [factor ...]
+# Factors default to 0.5 2 4. Threads for the fits: VENUS_SW_PROCS,
+# default 64.
+set -eu
+cd "$(dirname "$0")"
+factors=${*:-0.5 2 4}
+export VENUS_SW_PROCS=${VENUS_SW_PROCS:-64}
+base=${VENUS_SW_WORK}/cia/CO2-CO2_venus.cia
+if [ ! -s "$base" ] ; then
+  echo "$base not found"
+  exit 1
+fi
+for w in w23 w34 ; do
+  case $w in
+    w23) range="3846.1538 5000.0" ;;
+    w34) range="2380.9524 3333.3333" ;;
+  esac
+  for f in $factors ; do
+    v=cia_${w}x${f/./}
+    echo "== $v"
+    cia=${VENUS_SW_WORK}/cia/CO2-CO2_venus_$v.cia
+    python3 -I ./scale_cia "$base" "$cia" $range "$f"
+    CIA_LW_VARIANT=$v CONT_CO2_CO2_VENUS=$cia ./mk_cont_lw_314_venus
+    CIA_LW_VARIANT=$v ./mk_sp_lw_314_venus
+    VENUS_ATM=vira ./run_column_lw_venus "vira_$v" \
+      "${VENUS_SW_WORK}/sp/sp_lw_314_venus_$v"
+  done
+done

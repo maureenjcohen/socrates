@@ -209,6 +209,11 @@ fix_cia_layout               rewrites the blocks of a HITRAN CIA file whose
                              temperature or values Ccorr_k's fixed-column
                              read gets wrong, and checks the result:
                              ./fix_cia_layout <in .cia> <out .cia>
+scale_cia                    copy of a CIA file with the absorption in one
+                             wavenumber range multiplied by a factor, in
+                             the same fixed columns, checked on read-back:
+                             ./scale_cia <in .cia> <out .cia> <nu_min>
+                             <nu_max> <factor>
 mk_h2so4_lbl_lw_314_venus    H2SO4 vapour absorption from its .xsc file
                              (H2SO4_XSC, Ccorr_k -X), one -L file per band
                              in H2SO4_LW_BANDS, no fit:
@@ -221,7 +226,11 @@ mk_cont_lw_314_venus         continuum k-terms on pt_cont_100_800, Planck
                              weighted: CO2-CO2 from CO2-CO2_venus.cia
                              ($VENUS_SW_WORK/cia/ by default), and the H2O
                              self continuum per band, in $SP_DIR/k_lw/, for
-                             each band whose H2O line fit has ended:
+                             each band whose H2O line fit has ended;
+                             with CIA_LW_VARIANT=<v>, CO2-CO2 from
+                             CO2-CO2_venus_<v>.cia into co2-co2_<v>_lw_c,
+                             and mk_sp_lw_314_venus with the same setting
+                             builds SPECFILE_LW_<v>:
                              ./podman_socrates ./mk_cont_lw_314_venus
 mk_k_lw_314_venus            line k-terms of one gas fitted from its -L
                              files, Planck weighted, one band per run, into
@@ -317,10 +326,19 @@ run_column_lw_venus     one LW column with the mk_venus_atm inputs, the
                         default), output per band as CDL text in
                         VENUS_SW_WORK/column_lw/<tag>; LW_GAS_OVERLAP,
                         LW_TWO_STREAM, LW_NO_H2SO4, LW_NO_CLOUD,
-                        LW_NO_CONTINUUM, LW_H2O_SCALE and VENUS_ATM vary
-                        the options:
+                        LW_NO_CONTINUUM, LW_H2O_SCALE, LW_TSURF_OFFSET
+                        and VENUS_ATM vary the options:
                         ./podman_socrates ./run_column_lw_venus <tag>
                         [file] [emissivity]
+run_tsurf_sweep_lw      run_column_lw_venus on VIRA with the surface
+                        warmer or colder than the air by each offset,
+                        tags vira_ts<offset> (m for minus):
+                        ./podman_socrates ./run_tsurf_sweep_lw [K ...]
+run_cia_scale_lw        CO2-CO2 CIA x factor in the 2.0-2.6 um and
+                        3.0-4.2 um windows, each in turn: scaled CIA
+                        file, continuum fit, spectral file, VIRA column
+                        vira_cia_<window>x<factor>:
+                        ./podman_socrates ./run_cia_scale_lw [factor ...]
 Run: Cl_run_cdf -N planet.nml -B venus -s sp_sw_280_je_venus -R 1 280 -S
      -r -g 4 -u -C 5 -ch 280 -a
 

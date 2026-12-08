@@ -115,7 +115,15 @@ co2_lw_lp () {
 # Venus temperatures. CO2-CO2_venus.cia is made by mk_cia_co2_venus and kept
 # outside git; it has already been through fix_cia_layout.
 CONT_PT_FILE_LW="${RAD_DATA}/continua/pt_cont_100_800"
-CONT_CO2_CO2_VENUS="${CONT_CO2_CO2_VENUS:-${VENUS_SW_WORK}/cia/CO2-CO2_venus.cia}"
+# CIA_LW_VARIANT=<name> selects a CO2-CO2 CIA file written by scale_cia,
+# CO2-CO2_venus_<name>.cia; its continuum k-terms are co2-co2_<name>_lw_c
+# and the spectral file gets _<name> appended.
+CIA_LW_VARIANT="${CIA_LW_VARIANT:-}"
+CIA_LW_SFX="${CIA_LW_VARIANT:+_$CIA_LW_VARIANT}"
+CONT_CO2_CO2_VENUS="${CONT_CO2_CO2_VENUS:-${VENUS_SW_WORK}/cia/CO2-CO2_venus${CIA_LW_SFX}.cia}"
+# Stem of the CO2-CO2 continuum k-term file and its companions (m, lbl.nc,
+# log appended).
+CO2C_LW="$SP_DIR/co2-co2${CIA_LW_SFX}_lw_c"
 CONT_H2O_S260="${RAD_DATA}/continua/elsey_shine_s260"
 CONT_H2O_S296="${RAD_DATA}/continua/elsey_shine_s296"
 COL_CO2C="1.0e7"

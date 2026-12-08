@@ -26,6 +26,9 @@
 # output is SPECFILE_LW_<variant>; everything else is as for the reference.
 # With CO2_LW_CHI=tr, CO2 in bands 87-314 comes from the k files named by
 # CO2_LW_PREFIX, and _tr120 is appended to the output name.
+# With CIA_LW_VARIANT set, the CO2-CO2 continuum comes from CO2C_LW of that
+# variant (mk_cont_lw_314_venus with the same setting), and _<variant> is
+# appended to the output name.
 
 set -eu
 cd "$(dirname "$0")"
@@ -37,7 +40,7 @@ CLOUD_LW_DIR="$SP_DIR/cloud_lw$sfx"
 if [ "$CO2_LW_CHI" = tr ] ; then
   sfx="_${CO2_LW_TAG}${sfx}"
 fi
-SPECFILE_LW="$SPECFILE_LW$sfx"
+SPECFILE_LW="$SPECFILE_LW$sfx$CIA_LW_SFX"
 
 ./mk_sp_lw_314_venus_skel "$SKELFILE_LW" > /dev/null
 
@@ -80,7 +83,7 @@ for g in $gases ; do
     fi
   done
 done
-need "$SP_DIR/co2-co2_lw_c" mk_cont_lw_314_venus
+need "$CO2C_LW" mk_cont_lw_314_venus
 for ((i = 1; i <= 314; i++)) ; do
   if [ ! -e "$K_LW_DIR/h2o-h2o_lw${i}.done" ] ; then
     echo "Missing $K_LW_DIR/h2o-h2o_lw${i}.done: make it with mk_cont_lw_314_venus"
@@ -149,7 +152,7 @@ $K_LW_DIR/h2so4_lw_all_l
 $K_LW_DIR/h2o-h2o_lw_all_c
 19
 y
-$SP_DIR/co2-co2_lw_c
+$CO2C_LW
 11
 $CLOUD_LW_DIR/oceanic_lw_314_venus.avg
 11

@@ -26,6 +26,8 @@
 #                   1 by default
 #   VENUS_ATM       atmosphere file venus_atm_<VENUS_ATM>_so2.raw and its
 #                   cloud profiles (see mk_venus_atm), obs by default
+#   LW_TSURF_OFFSET surface temperature minus the air temperature at the
+#                   surface, in K, 0 by default
 # Output: VENUS_SW_WORK/column_lw/<tag>/ holds the inputs, the l_run_cdf
 # log, the output as CDL text (new.<ext>: uflx, dflx, nflx, hrts per band and
 # in total), and the temperatures of the run (new.t, new.tl, new.tstar).
@@ -59,14 +61,23 @@ if ! [[ $n_band =~ ^[0-9]+$ ]] ; then
   exit 1
 fi
 # Surface temperature: the last level temperature of the atmosphere file,
-# whose third profile holds the temperatures on levels.
+# whose third profile holds the temperatures on levels, plus LW_TSURF_OFFSET.
 atm_file=venus_atm_${VENUS_ATM:-obs}_so2.raw
 if [ ! -s "$atm_file" ] ; then
   echo "$atm_file not found"
   exit 1
 fi
-t_surf=$(awk '/^\*PROFILE/{n++} n==3 && NF==2 && $1+0 > 0 {t=$2} END{print t}' \
+t_air=$(awk '/^\*PROFILE/{n++} n==3 && NF==2 && $1+0 > 0 {t=$2} END{print t}' \
   "$atm_file")
+tsurf_offset=${LW_TSURF_OFFSET:-0}
+if ! [[ $tsurf_offset =~ ^[-+]?[0-9]+([.][0-9]*)?$ ]] ; then
+  echo "LW_TSURF_OFFSET must be a number of kelvin"
+  exit 1
+fi
+t_surf=$t_air
+if awk -v d="$tsurf_offset" 'BEGIN{exit !(d + 0 != 0)}' ; then
+  t_surf=$(awk -v t="$t_air" -v d="$tsurf_offset" 'BEGIN{printf "%.9E", t + d}')
+fi
 albedo=$(awk -v e="$emissivity" 'BEGIN{printf "%.4f", 1.0 - e}')
 
 run=$VENUS_SW_WORK/column_lw/$tag
@@ -118,7 +129,9 @@ cat > run_settings.txt <<EOF
 spectral_file $sp
 atmosphere $atm_file
 bands $n_band
+surface_air_temperature $t_air
 surface_temperature $t_surf
+tsurf_offset $tsurf_offset
 surface_emissivity $emissivity
 gas_overlap $overlap
 two_stream $two_stream

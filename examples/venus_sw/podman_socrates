@@ -83,6 +83,8 @@ exec "$engine" run --rm "${tty[@]}" --hostname lfric_dev --ulimit stack=-1 \
   -e LW_H2O_SCALE="${LW_H2O_SCALE:-}" \
   -e CLOUD_LW_VARIANT="${CLOUD_LW_VARIANT:-}" \
   -e CO2_LW_CHI="${CO2_LW_CHI:-}" \
+  -e CIA_LW_VARIANT="${CIA_LW_VARIANT:-}" \
+  -e LW_TSURF_OFFSET="${LW_TSURF_OFFSET:-}" \
   -e VENUS_ATM="${VENUS_ATM:-}" \
   -v "$rad_dir:$rad_dir" -v "$VENUS_SW_WORK:$VENUS_SW_WORK" \
   -v "$LINE_DATA_DIR:$LINE_DATA_DIR:ro" "${extra[@]}" \

@@ -25,24 +25,24 @@ mkdir -p ${SP_DIR}
 
 status=0
 
-if [ -s $SP_DIR/co2-co2_lw_c ] ; then
-  echo "CO2-CO2 CIA: $SP_DIR/co2-co2_lw_c exists"
+if [ -s ${CO2C_LW} ] ; then
+  echo "CO2-CO2 CIA: ${CO2C_LW} exists"
 elif [ ! -s ${CONT_CO2_CO2_VENUS} ] ; then
   echo "CO2-CO2 CIA: ${CONT_CO2_CO2_VENUS} not found or empty"
   status=1
 else
   echo "CO2-CO2 CIA from ${CONT_CO2_CO2_VENUS}"
-  rm -f $SP_DIR/co2-co2_lw_c*
+  rm -f ${CO2C_LW}*
   Ccorr_k -F ${CONT_PT_FILE_LW} -CIA ${CONT_CO2_CO2_VENUS} \
     -R 1 314 -i 1.0 -ct 2 2 ${COL_CO2C} -t 5.0e-4 \
     -k -s ${SKELFILE_LW} +p -lk \
-    -o $SP_DIR/co2-co2_lw_c -m $SP_DIR/co2-co2_lw_cm \
-    -L $SP_DIR/co2-co2_lw_clbl.nc \
-    -np $procs > $SP_DIR/co2-co2_lw_clog 2>&1
-  if [ -s $SP_DIR/co2-co2_lw_c ] ; then
+    -o ${CO2C_LW} -m ${CO2C_LW}m \
+    -L ${CO2C_LW}lbl.nc \
+    -np $procs > ${CO2C_LW}log 2>&1
+  if [ -s ${CO2C_LW} ] ; then
     echo "CO2-CO2 CIA: done"
   else
-    echo "CO2-CO2 CIA: FAILED, see $SP_DIR/co2-co2_lw_clog"
+    echo "CO2-CO2 CIA: FAILED, see ${CO2C_LW}log"
     status=1
   fi
 fi
