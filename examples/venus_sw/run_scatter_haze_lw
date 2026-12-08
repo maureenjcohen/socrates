@@ -1,0 +1,80 @@
+#!/bin/bash
+# Optics of the near-surface particulate layer for the 314-band LW file, in
+# the dust-like slot (aerosol type 2): Mie properties of a log-normal size
+# distribution, averaged over each band. Kulkarni et al. (2025, JGR Planets
+# 130, e2024JE008728) retrieve from Venera 13 a layer of particles with
+# r_g 0.6-0.85 um, sigma_g 1.28 (ln sigma_g = 0.25), real index 1.4-1.6 and
+# imaginary index about 1e-3 at 0.48-0.8 um, consistent with basaltic dust
+# or volcanic ash. Their retrieval constrains nothing beyond 0.8 um, so the
+# refractive index here is the SRA volcanic ash of SOCRATES (refract_ash,
+# 0.2-100 um); beyond its last point the particles neither absorb nor
+# scatter.
+# The layer's amount is given as optical depth at 0.63 um, which the LW
+# file does not reach, so the mass extinction at 0.63 um (m2 kg-1, with the
+# type's conventional density of 1000 kg m-3, as the spectral file uses) is
+# also computed and written for mk_haze_column.
+# Band averages use thin weighting (-w) by the Planck function at the
+# temperature given (K), and keep one phase-function moment (-P 1), as for
+# the cloud modes (run_scatter_lw).
+# Output, in $SP_DIR/haze_lw/: nspl_r<r_g in um>.mon, .avg (for
+# mk_sp_lw_314_venus with HAZE_LW_AVG), .log, and .k063 (the mass extinction
+# at 0.63 um).
+# Usage: ./podman_socrates ./run_scatter_haze_lw <r_g, um> [Planck weighting
+# temperature, K, 700 by default]
+
+set -eu
+if [ $# -lt 1 ] || ! [[ $1 =~ ^[0-9]+([.][0-9]+)?$ ]] ; then
+  echo "Usage: $0 <r_g, um> [Planck weighting temperature, K]"
+  exit 1
+fi
+cd "$(dirname "$0")"
+. ./env_lw_314_venus
+r_um=$1
+t_weight=${2:-700}
+sigma_g=1.28
+refract=${RAD_DATA}/aerosol/refract_ash
+r_g=$(awk -v r="$r_um" 'BEGIN{printf "%.4e", r * 1.0e-6}')
+out=$SP_DIR/haze_lw
+mkdir -p "$out"
+stem=$out/nspl_r$r_um
+for f in wl_lw_314_venus "$refract" ; do
+  if [ ! -s "$f" ] ; then
+    echo "$f not found"
+    exit 1
+  fi
+done
+./mk_sp_lw_314_venus_skel "${SKELFILE_LW}_haze" haze > /dev/null
+
+rm -f "$stem.mon" "$stem.avg" "$stem.log" "$stem.k063" "$stem.063.mon"
+echo "Cscatter, r_g $r_um um, sigma_g $sigma_g"
+if ! Cscatter -w wl_lw_314_venus -r "$refract" \
+       -l -C 2 -g 1.0 "$r_g" "$sigma_g" \
+       -n 1.0e8 -o "$stem.mon" -t 1 -M > "$stem.log" 2>&1 \
+     || [ ! -s "$stem.mon" ] || grep -q '\*\*\* Error' "$stem.log" ; then
+  echo "Cscatter FAILED, see $stem.log"
+  exit 1
+fi
+echo "Cscatter_average at $t_weight K"
+if ! Cscatter_average -s "${SKELFILE_LW}_haze" -P 1 -w -p "$t_weight" \
+       -a "$stem.avg" "$stem.mon" >> "$stem.log" 2>&1 \
+     || [ ! -s "$stem.avg" ] || grep -q '\*\*\* Error' "$stem.log" ; then
+  echo "Cscatter_average FAILED, see $stem.log"
+  exit 1
+fi
+
+# Mass extinction at 0.63 um: (absorption + scattering) / (volume fraction
+# x 1000 kg m-3), from a Mie calculation at and about 0.63 um.
+wl063=$out/wl_063
+printf 'Wavelengths about 0.63 um\n*BEGIN_DATA\n6.200000000e-07\n6.300000000e-07\n6.400000000e-07\n*END\n' > "$wl063"
+if ! Cscatter -w "$wl063" -r "$refract" \
+       -l -C 2 -g 1.0 "$r_g" "$sigma_g" \
+       -n 1.0e8 -o "$stem.063.mon" -t 1 -M >> "$stem.log" 2>&1 \
+     || [ ! -s "$stem.063.mon" ] ; then
+  echo "Cscatter at 0.63 um FAILED, see $stem.log"
+  exit 1
+fi
+awk '/Volume fraction/{vf = $4}
+     /^ *6\.3[0-9]*E-07/{k = ($2 + $3) / (vf * 1000.0)}
+     END{if (k > 0) printf "%.6e\n", k; else exit 1}' "$stem.063.mon" \
+  > "$stem.k063"
+echo "Made $stem.avg; mass extinction at 0.63 um $(cat "$stem.k063") m2 kg-1"

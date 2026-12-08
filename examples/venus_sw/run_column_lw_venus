@@ -28,11 +28,18 @@
 #                   cloud profiles (see mk_venus_atm), obs by default
 #   LW_TSURF_OFFSET surface temperature minus the air temperature at the
 #                   surface, in K, 0 by default
-#   LW_HAZE_TAU     optical depth of a grey near-surface haze (mk_haze_column),
+#   LW_HAZE_TAU     optical depth of a near-surface haze (mk_haze_column),
 #                   none by default; needs a spectral file built with
-#                   HAZE_LW_OMEGA, which sets the haze's optics, and
-#   LW_HAZE_TOP     the haze's top height in km. LW_NO_CLOUD=1 removes the
-#                   haze too, since both are aerosols.
+#                   HAZE_LW_OMEGA or HAZE_LW_AVG, which sets the haze's
+#                   optics, and one of
+#   LW_HAZE_TOP     top height in km of a haze uniform from the surface, or
+#   LW_HAZE_CENTRE  centre height in km of a Gaussian layer, with
+#   LW_HAZE_FWHM    its full width at half maximum in km (4.5 by default);
+#   LW_HAZE_KEXT    mass extinction (m2 kg-1) at the wavelength of
+#                   LW_HAZE_TAU: 1 (the default) for the grey haze, the
+#                   .k063 value of run_scatter_haze_lw for 0.63 um.
+#                   LW_NO_CLOUD=1 removes the haze too, since both are
+#                   aerosols.
 # Output: VENUS_SW_WORK/column_lw/<tag>/ holds the inputs, the l_run_cdf
 # log, the output as CDL text (new.<ext>: uflx, dflx, nflx, hrts per band and
 # in total), and the temperatures of the run (new.t, new.tl, new.tstar).
@@ -86,16 +93,21 @@ fi
 albedo=$(awk -v e="$emissivity" 'BEGIN{printf "%.4f", 1.0 - e}')
 haze_tau=${LW_HAZE_TAU:-}
 if [ -n "$haze_tau" ] ; then
-  if [ -z "${LW_HAZE_TOP:-}" ] ; then
-    echo "LW_HAZE_TAU needs LW_HAZE_TOP, the haze's top height in km"
+  if [ -n "${LW_HAZE_TOP:-}" ] && [ -z "${LW_HAZE_CENTRE:-}" ] ; then
+    haze_shape=(--top "$LW_HAZE_TOP")
+  elif [ -n "${LW_HAZE_CENTRE:-}" ] && [ -z "${LW_HAZE_TOP:-}" ] ; then
+    haze_shape=(--centre "$LW_HAZE_CENTRE" --fwhm "${LW_HAZE_FWHM:-4.5}")
+  else
+    echo "LW_HAZE_TAU needs one of LW_HAZE_TOP and LW_HAZE_CENTRE (km)"
     exit 1
   fi
   # The haze sits in the dust-like aerosol (type 2), which only files built
-  # with HAZE_LW_OMEGA hold; l_run_cdf would ignore venus.dust otherwise.
+  # with HAZE_LW_OMEGA or HAZE_LW_AVG hold; l_run_cdf would ignore
+  # venus.dust otherwise.
   if ! awk '/List of indexing numbers of aerosols/{f=1; next}
             f && /^\*END/{exit 1} f && $2 == 2 {found=1; exit}
             END{exit !found}' "$sp" ; then
-    echo "$sp holds no dust-like aerosol: build it with HAZE_LW_OMEGA"
+    echo "$sp holds no dust-like aerosol: build it with HAZE_LW_OMEGA or HAZE_LW_AVG"
     exit 1
   fi
 fi
@@ -107,7 +119,8 @@ mv venus.* "$run"/
 cp planet.nml "$run"/
 if [ -n "$haze_tau" ] ; then
   VENUS_ATM=${VENUS_ATM:-obs} python3 -I ./mk_haze_column "$haze_tau" \
-    "$LW_HAZE_TOP" "$run/venus_dust.cdl" > "$run/mk_haze_column.log"
+    "$run/venus_dust.cdl" "${haze_shape[@]}" --kext "${LW_HAZE_KEXT:-1}" \
+    > "$run/mk_haze_column.log"
   Ccdl2cdf -o "$run/venus.dust" "$run/venus_dust.cdl"
 fi
 if [ "${LW_NO_H2SO4:-0}" != 1 ] ; then
@@ -166,6 +179,9 @@ continua $([ -n "$continuum_flag" ] && echo yes || echo no)
 h2o_scale $h2o_scale
 haze_tau ${haze_tau:-none}
 haze_top_km ${LW_HAZE_TOP:-none}
+haze_centre_km ${LW_HAZE_CENTRE:-none}
+haze_fwhm_km $([ -n "${LW_HAZE_CENTRE:-}" ] && echo "${LW_HAZE_FWHM:-4.5}" || echo none)
+haze_kext ${LW_HAZE_KEXT:-1}
 EOF
 Cl_run_cdf -N planet.nml -B venus -s sp -R 1 "$n_band" -I \
   -g "$overlap" $continuum_flag $cloud_flag -C 5 -t "$two_stream" \

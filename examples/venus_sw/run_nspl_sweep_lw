@@ -1,0 +1,47 @@
+#!/bin/bash
+# LW column sensitivity to the near-surface particulate layer retrieved from
+# Venera 13 by Kulkarni et al. (2025): log-normal particles, r_g 0.6-0.85
+# um, sigma_g 1.28, volcanic-ash refractive index, in a detached Gaussian
+# layer peaking at 3.5-5 km, column optical depth 1.88-4.10 at 0.63 um.
+# For each r_g, in turn:
+#   run_scatter_haze_lw  the layer's band-averaged optics and its mass
+#                        extinction at 0.63 um;
+#   mk_sp_lw_314_venus   SPECFILE_LW_haze_nspl_r<r_g>, the reference file
+#                        with those optics in the dust-like slot;
+#   run_column_lw_venus  a column on it without the layer, which must match
+#                        the reference file's column, and one per centre
+#                        height and optical depth, atmosphere VENUS_ATM
+#                        (vira by default).
+# Tags <atm>_nspl_r<r_g>_none and <atm>_nspl_r<r_g>_c<centre>_t<tau>, with
+# the decimal point dropped (r085 for 0.85 um, c35 for 3.5 km, t19 for 1.9).
+# Steps run one after another: the assembly and the column runs write files
+# of fixed name.
+# Usage: ./podman_socrates ./run_nspl_sweep_lw [r_g in um ...]
+# Radii default to 0.6 0.85. Centre heights in km NSPL_CENTRES (default
+# 3.5 5), optical depths at 0.63 um NSPL_TAUS (default 1.9 4.1), full width
+# at half maximum in km NSPL_FWHM (default 4.5).
+set -eu
+cd "$(dirname "$0")"
+. ./env_lw_314_venus
+radii=${*:-0.6 0.85}
+centres=${NSPL_CENTRES:-3.5 5}
+taus=${NSPL_TAUS:-1.9 4.1}
+fwhm=${NSPL_FWHM:-4.5}
+atm=${VENUS_ATM:-vira}
+for r in $radii ; do
+  echo "== r_g $r um"
+  ./run_scatter_haze_lw "$r"
+  avg=$SP_DIR/haze_lw/nspl_r$r.avg
+  kext=$(cat "$SP_DIR/haze_lw/nspl_r$r.k063")
+  HAZE_LW_AVG=$avg ./mk_sp_lw_314_venus
+  sp=${SPECFILE_LW}_haze_nspl_r$r
+  rt=r${r/./}
+  VENUS_ATM=$atm ./run_column_lw_venus "${atm}_nspl_${rt}_none" "$sp"
+  for c in $centres ; do
+    for t in $taus ; do
+      LW_HAZE_TAU=$t LW_HAZE_CENTRE=$c LW_HAZE_FWHM=$fwhm \
+        LW_HAZE_KEXT=$kext VENUS_ATM=$atm \
+        ./run_column_lw_venus "${atm}_nspl_${rt}_c${c/./}_t${t/./}" "$sp"
+    done
+  done
+done

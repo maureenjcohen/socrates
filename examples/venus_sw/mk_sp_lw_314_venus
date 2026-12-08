@@ -36,6 +36,9 @@
 # is SKELFILE_LW_haze, and _haze_w<omega>_g<g> is appended to the output
 # name. The haze's amount comes from the column's venus.dust profile
 # (mk_haze_column); a column without one has no haze.
+# With HAZE_LW_AVG set instead (an .avg file of run_scatter_haze_lw, e.g.
+# $SP_DIR/haze_lw/nspl_r0.7.avg), that file supplies the haze optics, and
+# _haze_<file name without .avg> is appended to the output name.
 
 set -eu
 cd "$(dirname "$0")"
@@ -53,7 +56,22 @@ skelfile=$SKELFILE_LW
 # prep_spec answers that add the haze optics after the cloud modes; empty
 # without a haze, so the reference build is unchanged.
 haze_block=
-if [ -n "$haze_omega" ] ; then
+haze_avg_in=${HAZE_LW_AVG:-}
+if [ -n "$haze_omega" ] && [ -n "$haze_avg_in" ] ; then
+  echo "Set HAZE_LW_OMEGA or HAZE_LW_AVG, not both"
+  exit 1
+fi
+if [ -n "$haze_avg_in" ] ; then
+  if [ ! -s "$haze_avg_in" ] ; then
+    echo "$haze_avg_in not found: make it with run_scatter_haze_lw"
+    exit 1
+  fi
+  haze_tag="haze_$(basename "$haze_avg_in" .avg)"
+  HAZE_AVG=$haze_avg_in
+  skelfile="${SKELFILE_LW}_haze"
+  SPECFILE_LW="${SPECFILE_LW}_${haze_tag}"
+  haze_block=$'11\n'"$HAZE_AVG"$'\n'
+elif [ -n "$haze_omega" ] ; then
   haze_g=${HAZE_LW_G:-0}
   haze_tag="haze_w${haze_omega}_g${haze_g}"
   HAZE_AVG="$SP_DIR/haze_lw/${haze_tag}.avg"
@@ -64,7 +82,7 @@ if [ -n "$haze_omega" ] ; then
   haze_block=$'11\n'"$HAZE_AVG"$'\n'
 fi
 
-./mk_sp_lw_314_venus_skel "$skelfile" ${haze_omega:+haze} > /dev/null
+./mk_sp_lw_314_venus_skel "$skelfile" ${haze_block:+haze} > /dev/null
 
 missing=0
 need () {

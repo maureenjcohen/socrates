@@ -1,22 +1,33 @@
 #!/usr/bin/env python3
-"""Writes the mass mixing ratio profile of the grey near-surface haze, the
-column input venus.dust (CDL text), for a spectral file built with
-HAZE_LW_OMEGA (mk_sp_lw_314_venus).
+"""Writes the mass mixing ratio profile of a near-surface haze, the column
+input venus.dust (CDL text), for a spectral file built with HAZE_LW_OMEGA or
+HAZE_LW_AVG (mk_sp_lw_314_venus).
 
-The haze has a uniform mass mixing ratio from the surface to a top height
-and none above. The grey aerosol has a mass extinction of 1 m2 kg-1 in every
-band (mk_grey_avg), so its column mass in kg m-2 is its optical depth; the
-mixing ratio is set to give the requested optical depth. A layer that the
-top height cuts takes the part of its mass below the top, so the optical
-depth does not jump with the grid.
+Two shapes:
+  --top Z       uniform mixing ratio from the surface to height Z (km), none
+                above; a layer that Z cuts takes the part of its mass below
+                Z, so the optical depth does not jump with the grid;
+  --centre Z    a detached layer, Gaussian in mixing ratio about height Z
+                (km) with full width at half maximum --fwhm (km, 4.5 by
+                default), as the near-surface particulate layer of Kulkarni
+                et al. (2025, Venera 13: peak at 3.5-5 km, near zero at the
+                surface); each layer takes the mass-weighted mean over its
+                thickness.
+The mixing ratio is scaled to give the requested optical depth at a
+wavelength where the aerosol's mass extinction is --kext (m2 kg-1): 1 for
+the grey aerosol of mk_grey_avg, whose optical depth is then the same in
+every band; the .k063 value of run_scatter_haze_lw for an optical depth at
+0.63 um.
 
 Heights come from hydrostatic balance on the temperatures of the column's
 atmosphere file, venus_atm_<VENUS_ATM>_so2.raw (VENUS_ATM is obs when
 unset), as in mk_haus_cloud.
 
-Usage: mk_haze_column <optical depth> <top height, km> <output CDL file>
+Usage: mk_haze_column <optical depth> <output CDL file>
+           (--top KM | --centre KM [--fwhm KM]) [--kext M2_PER_KG]
 Needs only the Python 3 standard library.
 """
+import argparse
 import math
 import os
 import sys
@@ -29,7 +40,7 @@ TEMPLATE = os.path.join(HERE, 'venus_mode2.sulph')
 
 GRAV = 8.87          # m s-2, as planet.nml
 R_GAS = 191.354      # J kg-1 K-1, as planet.nml
-K_EXT = 1.0          # m2 kg-1, the grey aerosol of mk_grey_avg
+N_SUB = 50           # sub-steps per layer for the Gaussian layer mean
 
 
 def read_atm(path):
@@ -95,43 +106,70 @@ def write_cdl(path, values):
 
 
 def main():
-    if len(sys.argv) != 4:
-        sys.exit(__doc__)
-    tau = float(sys.argv[1])
-    z_top = float(sys.argv[2])
-    out = sys.argv[3]
-    if tau < 0.0 or z_top <= 0.0:
-        sys.exit('The optical depth must be >= 0 and the top height > 0')
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument('tau', type=float, help='optical depth')
+    ap.add_argument('out', help='output CDL file')
+    shape = ap.add_mutually_exclusive_group(required=True)
+    shape.add_argument('--top', type=float, help='uniform haze top, km')
+    shape.add_argument('--centre', type=float, help='Gaussian centre, km')
+    ap.add_argument('--fwhm', type=float, default=4.5,
+                    help='Gaussian full width at half maximum, km')
+    ap.add_argument('--kext', type=float, default=1.0,
+                    help='mass extinction at the optical-depth wavelength, '
+                         'm2 kg-1')
+    a = ap.parse_args()
+    if a.tau < 0.0 or a.kext <= 0.0:
+        sys.exit('The optical depth must be >= 0 and --kext > 0')
+    if a.top is not None and a.top <= 0.0:
+        sys.exit('--top must be > 0')
+    if a.centre is not None and (a.centre < 0.0 or a.fwhm <= 0.0):
+        sys.exit('--centre must be >= 0 and --fwhm > 0')
     p_lay, t_lay, p_lev = read_atm(ATM_FILE)
     if len(template_plev(TEMPLATE)) != len(p_lay) \
             or len(p_lev) != len(p_lay) + 1:
         sys.exit('Level counts of %s and %s do not match'
                  % (TEMPLATE, ATM_FILE))
     n = len(p_lay)
-    # Fraction of each layer's mass below the top height, integrating up
-    # from the surface with each layer's temperature.
-    frac = [0.0] * n
+    # Relative mixing ratio of each layer, a mass-weighted mean over the
+    # layer, integrating up from the surface with each layer's temperature
+    # (pressure falls exponentially with height within a layer).
+    shape_val = [0.0] * n
     z_lo = 0.0
     for i in range(n - 1, -1, -1):
         h = R_GAS * t_lay[i] / GRAV / 1000.0
         z_hi = z_lo + h * math.log(p_lev[i + 1] / p_lev[i])
-        if z_hi <= z_top:
-            frac[i] = 1.0
-        elif z_lo < z_top:
-            p_top = p_lev[i + 1] * math.exp(-(z_top - z_lo) / h)
-            frac[i] = (p_lev[i + 1] - p_top) / (p_lev[i + 1] - p_lev[i])
+        if a.top is not None:
+            if z_hi <= a.top:
+                shape_val[i] = 1.0
+            elif z_lo < a.top:
+                p_top = p_lev[i + 1] * math.exp(-(a.top - z_lo) / h)
+                shape_val[i] = ((p_lev[i + 1] - p_top)
+                                / (p_lev[i + 1] - p_lev[i]))
+        else:
+            c = 4.0 * math.log(2.0) / a.fwhm ** 2
+            num = den = 0.0
+            for k in range(N_SUB):
+                z = z_lo + (k + 0.5) * (z_hi - z_lo) / N_SUB
+                w = math.exp(-(z - z_lo) / h)   # pressure weight
+                num += w * math.exp(-c * (z - a.centre) ** 2)
+                den += w
+            shape_val[i] = num / den
         z_lo = z_hi
-    if z_top > z_lo:
+    if a.top is not None and a.top > z_lo:
         sys.exit('The top height is above the top of the column')
     dmass = [(p_lev[i + 1] - p_lev[i]) / GRAV for i in range(n)]
-    col_air = sum(f * dm for f, dm in zip(frac, dmass))
-    q_haze = tau / (K_EXT * col_air)
-    q = [q_haze * f for f in frac]
-    write_cdl(out, q)
-    tau_out = K_EXT * sum(qk * dm for qk, dm in zip(q, dmass))
-    print('Haze 0-%.2f km on %s: mixing ratio %.4e kg/kg, %d layers, '
-          'optical depth %.4g' % (z_top, ATM_NAME, q_haze,
-                                  sum(1 for f in frac if f > 0.0), tau_out))
+    col = sum(f * dm for f, dm in zip(shape_val, dmass))
+    q_peak = a.tau / (a.kext * col)
+    q = [q_peak * f if q_peak * f >= 1.0e-30 else 0.0 for f in shape_val]
+    write_cdl(a.out, q)
+    tau_out = a.kext * sum(qk * dm for qk, dm in zip(q, dmass))
+    where = ('0-%.2f km' % a.top if a.top is not None
+             else 'centre %.2f km, FWHM %.2f km' % (a.centre, a.fwhm))
+    print('Haze %s on %s: peak mixing ratio %.4e kg/kg, column %.4e kg m-2, '
+          'optical depth %.4g' % (where, ATM_NAME, max(q),
+                                  sum(qk * dm for qk, dm in zip(q, dmass)),
+                                  tau_out))
 
 
 if __name__ == '__main__':
