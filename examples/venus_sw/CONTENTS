@@ -299,6 +299,12 @@ mk_vira_atm             venus_atm_obs_so2.raw with VIRA low-latitude layer
                         and level temperatures (vira_seiff1985_low_lat.txt,
                         Seiff et al. 1985 Tables 1-1 and 1-2a) up to
                         100 km -> venus_atm_vira_so2.raw
+mk_vega2_atm            venus_atm_vira_so2.raw with the VeGa-2 lander
+                        temperatures (vg2lr.dat and vg2lr.lbl, NASA PDS,
+                        Lorenz et al. 2018; night descent, 61-0 km),
+                        placed by pressure relative to the lander's own
+                        surface -> venus_atm_vega2_so2.raw; cloud
+                        profiles by VENUS_ATM=vega2 ./mk_haus_cloud
 mk_haus_cloud           cloud profiles of the Haus et al. (2016) standard
                         model, all four modes -> haus_mode1.soot,
                         haus_mode2.sulph, haus_modep.oceanic,
@@ -330,14 +336,17 @@ run_column_lw_venus     one LW column with the mk_venus_atm inputs, the
                         and VENUS_ATM vary the options:
                         ./podman_socrates ./run_column_lw_venus <tag>
                         [file] [emissivity]
-run_tsurf_sweep_lw      run_column_lw_venus on VIRA with the surface
-                        warmer or colder than the air by each offset,
-                        tags vira_ts<offset> (m for minus):
+run_tsurf_sweep_lw      run_column_lw_venus with the surface warmer or
+                        colder than the air by each offset, on VENUS_ATM
+                        (vira by default), tags <atm>_ts<offset> (m for
+                        minus):
                         ./podman_socrates ./run_tsurf_sweep_lw [K ...]
 run_cia_scale_lw        CO2-CO2 CIA x factor in the 2.0-2.6 um and
                         3.0-4.2 um windows, each in turn: scaled CIA
-                        file, continuum fit, spectral file, VIRA column
-                        vira_cia_<window>x<factor>:
+                        file, continuum fit, spectral file, column on
+                        VENUS_ATM (vira by default),
+                        <atm>_cia_<window>x<factor>; a continuum fit
+                        already made is reused:
                         ./podman_socrates ./run_cia_scale_lw [factor ...]
 Run: Cl_run_cdf -N planet.nml -B venus -s sp_sw_280_je_venus -R 1 280 -S
      -r -g 4 -u -C 5 -ch 280 -a
