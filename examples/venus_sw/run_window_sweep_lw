@@ -1,0 +1,46 @@
+#!/bin/bash
+# LW column sensitivity to an unidentified absorber confined to one spectral
+# window and to the air near the surface: the optical depth at which the
+# column responds is the target for a candidate gas or particle. For each
+# window, in turn:
+#   mk_window_avg        optics absorbing only in the window, 1 m2 kg-1;
+#   mk_sp_lw_314_venus   SPECFILE_LW_haze_win_<short>_<long>, the reference
+#                        file with those optics in the dust-like slot;
+#   run_column_lw_venus  a column on it without the absorber, which must
+#                        match the reference file's column, and one per
+#                        optical depth and scale height (mk_haze_column
+#                        --scale), atmosphere VENUS_ATM (vira by default).
+# Tags <atm>_win_<short>_<long>_none and
+# <atm>_win_<short>_<long>_t<tau>_h<scale>, with the decimal point dropped
+# (win_20_26 for 2.0-2.6 um, t03 for 0.3, h05 for 0.5 km).
+# Steps run one after another: the assembly and the column runs write files
+# of fixed name.
+# Usage: ./podman_socrates ./run_window_sweep_lw [short-long in um ...]
+# Windows default to 1.0-2.0 2.0-2.6 3.0-4.2 4.2-8.0. Optical depths in the
+# window WIN_TAUS (default 0.3 1 3 10) and scale heights in km WIN_SCALES
+# (default 0.5 2 5).
+set -eu
+cd "$(dirname "$0")"
+. ./env_lw_314_venus
+windows=${*:-1.0-2.0 2.0-2.6 3.0-4.2 4.2-8.0}
+taus=${WIN_TAUS:-0.3 1 3 10}
+scales=${WIN_SCALES:-0.5 2 5}
+atm=${VENUS_ATM:-vira}
+mkdir -p "$SP_DIR/haze_lw"
+for w in $windows ; do
+  short=${w%-*}
+  long=${w#*-}
+  echo "== window $short-$long um"
+  avg=$SP_DIR/haze_lw/win_${short}_${long}.avg
+  python3 -I ./mk_window_avg "$short" "$long" "$SPECFILE_LW" "$avg"
+  HAZE_LW_AVG=$avg ./mk_sp_lw_314_venus
+  sp=${SPECFILE_LW}_haze_win_${short}_${long}
+  wt=win_${short/./}_${long/./}
+  VENUS_ATM=$atm ./run_column_lw_venus "${atm}_${wt}_none" "$sp"
+  for t in $taus ; do
+    for h in $scales ; do
+      LW_HAZE_TAU=$t LW_HAZE_SCALE=$h VENUS_ATM=$atm \
+        ./run_column_lw_venus "${atm}_${wt}_t${t/./}_h${h/./}" "$sp"
+    done
+  done
+done

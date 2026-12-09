@@ -247,8 +247,8 @@ mk_sp_lw_314_venus           assembles the LW reference file sp_lw_314_venus
                              HAZE_LW_G, 0 by default) adds the grey haze of
                              mk_grey_avg as a fifth aerosol and writes
                              sp_lw_314_venus_haze_w<w>_g<g>;
-                             HAZE_LW_AVG=<.avg of run_scatter_haze_lw> adds
-                             that haze instead and writes
+                             HAZE_LW_AVG=<.avg of run_scatter_haze_lw or
+                             mk_window_avg> adds that haze instead and writes
                              sp_lw_314_venus_haze_<.avg name>:
                              ./podman_socrates ./mk_sp_lw_314_venus
 run_scatter_haze_lw          Mie optics of the Venera 13 near-surface
@@ -259,6 +259,11 @@ run_scatter_haze_lw          Mie optics of the Venera 13 near-surface
                              extinction at 0.63 um -> .k063:
                              ./podman_socrates ./run_scatter_haze_lw
                              <r_g, um> [Planck weighting T, K]
+mk_window_avg                band-averaged optics of a test absorber
+                             confined to one spectral window (1 m2 kg-1,
+                             no scattering), dust-like slot:
+                             ./mk_window_avg <short um> <long um>
+                             <spectral file> <out .avg>
 mk_grey_avg                  band-averaged optics of a grey test aerosol
                              (dust-like type, mass extinction 1 m2 kg-1 in
                              every band) in the .avg layout of block 11:
@@ -337,12 +342,15 @@ mk_haus_cloud           cloud profiles of the Haus et al. (2016) standard
                         VENUS_ATM=<name>, on venus_atm_<name>_so2.raw,
                         every output name with the suffix _<name>
 mk_haze_column          venus.dust profile of a near-surface haze, uniform
-                        from the surface to a top height or a Gaussian
-                        layer about a centre height, set for a given
-                        optical depth at a wavelength of given mass
-                        extinction, on venus_atm_<VENUS_ATM>_so2.raw:
+                        from the surface to a top height, a Gaussian
+                        layer about a centre height, or falling
+                        exponentially from the surface with a scale
+                        height, set for a given optical depth at a
+                        wavelength of given mass extinction, on
+                        venus_atm_<VENUS_ATM>_so2.raw:
                         ./mk_haze_column <tau> <out .cdl> (--top KM |
-                        --centre KM [--fwhm KM]) [--kext M2_PER_KG]
+                        --centre KM [--fwhm KM] | --scale KM)
+                        [--kext M2_PER_KG]
 planet.nml              Venus constants for Cl_run_cdf -N
 run_column_venus        one column with the mk_venus_atm inputs and any
                         spectral file (ours by default), output as CDL
@@ -390,6 +398,15 @@ run_nspl_sweep_lw       Venera 13 near-surface particulate layer: for each
                         depth at 0.63 um (NSPL_TAUS), tags
                         <atm>_nspl_r<r>[_c<centre>_t<tau>]:
                         ./podman_socrates ./run_nspl_sweep_lw [r_g ...]
+run_window_sweep_lw     unidentified near-surface absorber in one spectral
+                        window: for each window, the optics
+                        (mk_window_avg), the spectral file and columns on
+                        VENUS_ATM (vira by default) without the absorber
+                        and at each window optical depth (WIN_TAUS) and
+                        scale height (WIN_SCALES), tags
+                        <atm>_win_<short>_<long>[_t<tau>_h<scale>]:
+                        ./podman_socrates ./run_window_sweep_lw
+                        [short-long um ...]
 Run: Cl_run_cdf -N planet.nml -B venus -s sp_sw_280_je_venus -R 1 280 -S
      -r -g 4 -u -C 5 -ch 280 -a
 

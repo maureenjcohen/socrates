@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Writes the band-averaged optics of a test absorber confined to one
+spectral window, in the .avg layout that prep_spec reads in block 11 (file
+type 8, dry aerosol), for the dust-like aerosol type (component 2).
+
+Bands whose centre (geometric mean of the band limits) lies between the two
+wavelengths absorb with a mass coefficient of 1 m2 kg-1 and do not scatter;
+all other bands neither absorb nor scatter. With a unit mass absorption, the
+column mass of the absorber in kg m-2 is its optical depth in the window. It
+stands for a gas or a small-particle absorber of unknown identity: the
+optical depth at which the column responds is the target that a candidate's
+cross-section times abundance must reach.
+
+The band limits are read from a spectral file or skeleton. prep_spec
+divides the absorption (m-1) by the volume fraction and by the type's
+conventional density, 1000 kg m-3. The volume fraction is written as 1e-3,
+so the coefficients below are the mass coefficients in m2 kg-1.
+
+Usage: mk_window_avg <short um> <long um> <spectral file> <output file>
+Runs on the host or in the container; needs only the Python 3 standard
+library.
+"""
+import math
+import sys
+
+VOLUME_FRACTION = 1.0e-3
+DUST_LIKE = 2
+
+
+def band_limits(path):
+    """Band limits (um), in band order, from a spectral file."""
+    with open(path) as f:
+        lines = f.read().splitlines()
+    i = lines.index('Band        Lower limit         Upper limit') + 1
+    limits = []
+    while lines[i].split() and lines[i].split()[0].isdigit():
+        _, lo, hi = lines[i].split()
+        limits.append((float(lo) * 1e6, float(hi) * 1e6))
+        i += 1
+    return limits
+
+
+def main():
+    if len(sys.argv) != 5:
+        sys.exit(__doc__)
+    short, long_ = float(sys.argv[1]), float(sys.argv[2])
+    if not 0.0 < short < long_:
+        sys.exit('The wavelengths must satisfy 0 < short < long')
+    limits = band_limits(sys.argv[3])
+    inside = [short <= math.sqrt(lo * hi) < long_ for lo, hi in limits]
+    if not any(inside):
+        sys.exit('No band centre lies in %g-%g um' % (short, long_))
+    lines = [
+        '*FILE TYPE =     8',
+        '',
+        'Scattering properties averaged across each band',
+        '',
+        '   Block =     1',
+        '   Type of scatterer =     1   Aerosol             ',
+        '   Index of component = %5d   Dust-like           ' % DUST_LIKE,
+        '',
+        '   Number density   =  1.00000E+00 m-3:',
+        '   Character. Dim.  =  1.00000E-06 m:',
+        '   Volume fraction  =  %.5E' % VOLUME_FRACTION,
+        '',
+        'Band        Absorption          Scattering          Phase fnc.',
+        '              (m-1)               (m-1)   ',
+    ]
+    for b, absorbs in enumerate(inside, start=1):
+        lines.append('%5d    %16.9E    %16.9E    %16.9E'
+                     % (b, 1.0 if absorbs else 0.0, 0.0, 0.0))
+        lines.append('')
+    lines += ['', '', '']
+    with open(sys.argv[4], 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+    bands = [b for b, absorbs in enumerate(inside, start=1) if absorbs]
+    print('Absorber in bands %d-%d (%d bands), %.4f-%.4f um'
+          % (bands[0], bands[-1], len(bands),
+             min(limits[b - 1][0] for b in bands),
+             max(limits[b - 1][1] for b in bands)))
+
+
+if __name__ == '__main__':
+    main()

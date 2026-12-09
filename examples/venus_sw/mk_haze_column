@@ -3,7 +3,7 @@
 input venus.dust (CDL text), for a spectral file built with HAZE_LW_OMEGA or
 HAZE_LW_AVG (mk_sp_lw_314_venus).
 
-Two shapes:
+Three shapes:
   --top Z       uniform mixing ratio from the surface to height Z (km), none
                 above; a layer that Z cuts takes the part of its mass below
                 Z, so the optical depth does not jump with the grid;
@@ -12,7 +12,11 @@ Two shapes:
                 default), as the near-surface particulate layer of Kulkarni
                 et al. (2025, Venera 13: peak at 3.5-5 km, near zero at the
                 surface); each layer takes the mass-weighted mean over its
-                thickness.
+                thickness;
+  --scale H     mixing ratio falling from the surface as exp(-z / H), H in
+                km, as a vapour supplied by the surface whose saturation
+                falls with height; each layer takes the mass-weighted mean
+                over its thickness.
 The mixing ratio is scaled to give the requested optical depth at a
 wavelength where the aerosol's mass extinction is --kext (m2 kg-1): 1 for
 the grey aerosol of mk_grey_avg, whose optical depth is then the same in
@@ -24,7 +28,8 @@ atmosphere file, venus_atm_<VENUS_ATM>_so2.raw (VENUS_ATM is obs when
 unset), as in mk_haus_cloud.
 
 Usage: mk_haze_column <optical depth> <output CDL file>
-           (--top KM | --centre KM [--fwhm KM]) [--kext M2_PER_KG]
+           (--top KM | --centre KM [--fwhm KM] | --scale KM)
+           [--kext M2_PER_KG]
 Needs only the Python 3 standard library.
 """
 import argparse
@@ -40,7 +45,7 @@ TEMPLATE = os.path.join(HERE, 'venus_mode2.sulph')
 
 GRAV = 8.87          # m s-2, as planet.nml
 R_GAS = 191.354      # J kg-1 K-1, as planet.nml
-N_SUB = 50           # sub-steps per layer for the Gaussian layer mean
+N_SUB = 50           # sub-steps per layer for the layer mean of a shape
 
 
 def read_atm(path):
@@ -113,6 +118,8 @@ def main():
     shape = ap.add_mutually_exclusive_group(required=True)
     shape.add_argument('--top', type=float, help='uniform haze top, km')
     shape.add_argument('--centre', type=float, help='Gaussian centre, km')
+    shape.add_argument('--scale', type=float,
+                       help='scale height of the mixing ratio, km')
     ap.add_argument('--fwhm', type=float, default=4.5,
                     help='Gaussian full width at half maximum, km')
     ap.add_argument('--kext', type=float, default=1.0,
@@ -125,6 +132,8 @@ def main():
         sys.exit('--top must be > 0')
     if a.centre is not None and (a.centre < 0.0 or a.fwhm <= 0.0):
         sys.exit('--centre must be >= 0 and --fwhm > 0')
+    if a.scale is not None and a.scale <= 0.0:
+        sys.exit('--scale must be > 0')
     p_lay, t_lay, p_lev = read_atm(ATM_FILE)
     if len(template_plev(TEMPLATE)) != len(p_lay) \
             or len(p_lev) != len(p_lay) + 1:
@@ -147,12 +156,16 @@ def main():
                 shape_val[i] = ((p_lev[i + 1] - p_top)
                                 / (p_lev[i + 1] - p_lev[i]))
         else:
-            c = 4.0 * math.log(2.0) / a.fwhm ** 2
+            if a.centre is not None:
+                c = 4.0 * math.log(2.0) / a.fwhm ** 2
             num = den = 0.0
             for k in range(N_SUB):
                 z = z_lo + (k + 0.5) * (z_hi - z_lo) / N_SUB
                 w = math.exp(-(z - z_lo) / h)   # pressure weight
-                num += w * math.exp(-c * (z - a.centre) ** 2)
+                if a.centre is not None:
+                    num += w * math.exp(-c * (z - a.centre) ** 2)
+                else:
+                    num += w * math.exp(-z / a.scale)
                 den += w
             shape_val[i] = num / den
         z_lo = z_hi
@@ -165,6 +178,7 @@ def main():
     write_cdl(a.out, q)
     tau_out = a.kext * sum(qk * dm for qk, dm in zip(q, dmass))
     where = ('0-%.2f km' % a.top if a.top is not None
+             else 'scale height %.2f km' % a.scale if a.scale is not None
              else 'centre %.2f km, FWHM %.2f km' % (a.centre, a.fwhm))
     print('Haze %s on %s: peak mixing ratio %.4e kg/kg, column %.4e kg m-2, '
           'optical depth %.4g' % (where, ATM_NAME, max(q),

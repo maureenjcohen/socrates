@@ -34,7 +34,9 @@
 #                   optics, and one of
 #   LW_HAZE_TOP     top height in km of a haze uniform from the surface, or
 #   LW_HAZE_CENTRE  centre height in km of a Gaussian layer, with
-#   LW_HAZE_FWHM    its full width at half maximum in km (4.5 by default);
+#   LW_HAZE_FWHM    its full width at half maximum in km (4.5 by default), or
+#   LW_HAZE_SCALE   scale height in km of a mixing ratio falling
+#                   exponentially from the surface;
 #   LW_HAZE_KEXT    mass extinction (m2 kg-1) at the wavelength of
 #                   LW_HAZE_TAU: 1 (the default) for the grey haze, the
 #                   .k063 value of run_scatter_haze_lw for 0.63 um.
@@ -93,12 +95,15 @@ fi
 albedo=$(awk -v e="$emissivity" 'BEGIN{printf "%.4f", 1.0 - e}')
 haze_tau=${LW_HAZE_TAU:-}
 if [ -n "$haze_tau" ] ; then
-  if [ -n "${LW_HAZE_TOP:-}" ] && [ -z "${LW_HAZE_CENTRE:-}" ] ; then
+  haze_given="${LW_HAZE_TOP:+t}${LW_HAZE_CENTRE:+c}${LW_HAZE_SCALE:+s}"
+  if [ "$haze_given" = t ] ; then
     haze_shape=(--top "$LW_HAZE_TOP")
-  elif [ -n "${LW_HAZE_CENTRE:-}" ] && [ -z "${LW_HAZE_TOP:-}" ] ; then
+  elif [ "$haze_given" = c ] ; then
     haze_shape=(--centre "$LW_HAZE_CENTRE" --fwhm "${LW_HAZE_FWHM:-4.5}")
+  elif [ "$haze_given" = s ] ; then
+    haze_shape=(--scale "$LW_HAZE_SCALE")
   else
-    echo "LW_HAZE_TAU needs one of LW_HAZE_TOP and LW_HAZE_CENTRE (km)"
+    echo "LW_HAZE_TAU needs one of LW_HAZE_TOP, LW_HAZE_CENTRE and LW_HAZE_SCALE (km)"
     exit 1
   fi
   # The haze sits in the dust-like aerosol (type 2), which only files built
@@ -181,6 +186,7 @@ haze_tau ${haze_tau:-none}
 haze_top_km ${LW_HAZE_TOP:-none}
 haze_centre_km ${LW_HAZE_CENTRE:-none}
 haze_fwhm_km $([ -n "${LW_HAZE_CENTRE:-}" ] && echo "${LW_HAZE_FWHM:-4.5}" || echo none)
+haze_scale_km ${LW_HAZE_SCALE:-none}
 haze_kext ${LW_HAZE_KEXT:-1}
 EOF
 Cl_run_cdf -N planet.nml -B venus -s sp -R 1 "$n_band" -I \
